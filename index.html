@@ -4,11 +4,8 @@
   <meta charset="UTF-8" data-app-own="1">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" data-app-own="1">
   <title data-app-own="1">1학년 정보 수행평가 통합 채점 시스템</title>
-  <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com" data-app-own="1"></script>
-  <!-- 한글 웹폰트 (Pretendard) -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" data-app-own="1">
-  <!-- 엔트리(.ent tar.gz / .zip) 및 엑셀(.xlsx) 처리 라이브러리 (비동기 로드로 초기 화면 지연 방지) -->
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js" data-app-own="1"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" data-app-own="1"></script>
   <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" data-app-own="1"></script>
@@ -24,10 +21,7 @@
     ::-webkit-scrollbar-thumb { background: #f472b6; border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: #e11d74; }
     input[type="number"]::-webkit-inner-spin-button,
-    input[type="number"]::-webkit-outer-spin-button {
-      -webkit-appearance: none;
-      margin: 0;
-    }
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     input[type="number"] { -moz-appearance: textfield; }
     .drop-active {
       border-color: #e11d74 !important;
@@ -38,7 +32,101 @@
 </head>
 <body class="min-h-screen pb-20 selection:bg-pink-200 selection:text-pink-900">
 
-  <!-- 상단 고정 헤더 -->
+  <!-- ==================== 비밀번호 잠금 및 최초 1회 깃허브 암호화 연동 화면 ==================== -->
+  <div id="lockScreenOverlay" class="fixed inset-0 z-50 bg-gradient-to-br from-[#ffe4ee] via-[#fff0f5] to-[#fce7f3] flex items-center justify-center p-4 overflow-y-auto">
+    <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-lg w-full p-6 sm:p-8 shadow-2xl space-y-5 my-auto">
+      <div class="flex items-center gap-3.5">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#e11d74] to-pink-400 text-white flex items-center justify-center font-black text-2xl shadow-sm shrink-0">
+          🔒
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-extrabold text-[#291522]">1학년 정보 수행평가 채점 시스템</h1>
+          <p id="lockSubtitle" class="text-xs text-rose-900/75 font-semibold mt-0.5">깃허브 암호화 금고를 확인하고 있습니다...</p>
+        </div>
+      </div>
+
+      <!-- 상태 A: 비밀번호 입력하여 잠금 해제 (평상시 크롬/엣지/학교/집 어디서나 뜨는 화면) -->
+      <form id="unlockFormPanel" onsubmit="unlockWithPassword(event)" class="hidden space-y-4">
+        <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 text-xs text-rose-950 font-semibold leading-relaxed">
+          ✨ <b>실시간 클라우드 금고가 연결되어 있습니다.</b><br>
+          설정하신 비밀번호를 입력하면 크롬 · 엣지 · 학교 · 집 어디서든 최신 채점 데이터를 즉시 불러오고 자동 저장합니다.
+        </div>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-extrabold text-rose-950">접속 비밀번호 입력</label>
+          <input type="password" id="unlockPasswordInput" autocomplete="current-password"
+            placeholder="비밀번호를 입력하고 Enter 키를 누르세요"
+            class="w-full px-4 py-3 rounded-2xl border-2 border-pink-300 bg-pink-50/30 text-sm font-extrabold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+        </div>
+        <div id="unlockErrorBox" class="hidden rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs font-extrabold text-rose-700"></div>
+        <button type="submit" id="unlockSubmitBtn"
+          class="w-full py-3.5 rounded-2xl bg-[#e11d74] hover:bg-pink-700 text-white text-sm font-extrabold shadow-sm transition">
+          🔓 잠금 해제 및 저장된 채점 데이터 불러오기
+        </button>
+        <div class="flex items-center justify-between pt-1 text-[11px] font-bold text-rose-900/70">
+          <button type="button" onclick="switchLockToSetupMode()" class="underline hover:text-[#e11d74]">
+            비밀번호 변경 · GitHub 토큰 다시 설정하기
+          </button>
+          <button type="button" onclick="enterPreviewWithoutCloud()" class="underline hover:text-rose-950">
+            미리보기 모드로 열기
+          </button>
+        </div>
+      </form>
+
+      <!-- 상태 B: 최초 1회 비밀번호 + GitHub 토큰 설정 화면 -->
+      <form id="setupVaultFormPanel" onsubmit="setupPasswordAndConnectGithub(event)" class="hidden space-y-3.5">
+        <div class="bg-pink-50/80 border border-pink-200 rounded-2xl p-3.5 text-xs text-rose-950 font-semibold leading-relaxed space-y-1.5">
+          <div class="font-extrabold text-[#e11d74] text-sm">🔐 최초 1회 설정 : 비밀번호 잠금 + 모든 브라우저 자동 동기화</div>
+          <p>파이어베이스 없이 <b>깃허브만으로</b> 크롬 · 엣지 · 다른 PC 어디서든 링크만 열면 데이터가 유지되도록 비밀번호로 암호화된 금고(<code class="bg-pink-100 px-1 rounded">auth-vault.json</code>)를 저장소에 자동 생성합니다.</p>
+        </div>
+
+        <div class="bg-white border border-pink-200 rounded-2xl p-3.5 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-extrabold text-rose-950">1단계. 토큰 발급 (반드시 <code class="bg-pink-100 px-1 rounded">repo</code> + <code class="bg-pink-100 px-1 rounded">gist</code> 체크)</span>
+            <a href="https://github.com/settings/tokens/new?description=Shinhyun_Grading_Encrypted_Vault&scopes=repo,gist"
+               target="_blank" rel="noopener noreferrer"
+               class="px-3 py-1.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shrink-0">
+              🔑 토큰 1클릭 발급 열기
+            </a>
+          </div>
+          <input type="password" id="setupGhTokenInput" placeholder="발급받은 ghp_... 토큰을 여기에 붙여넣으세요"
+            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+        </div>
+
+        <div class="bg-white border border-pink-200 rounded-2xl p-3.5 space-y-2 text-xs">
+          <label class="block font-extrabold text-rose-950">2단계. 사이트 열 때 사용할 비밀번호 설정 (4자 이상)</label>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="password" id="setupPw1Input" placeholder="사용할 비밀번호 입력"
+              class="w-full px-3 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+            <input type="password" id="setupPw2Input" placeholder="비밀번호 한 번 더 입력"
+              class="w-full px-3 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+          </div>
+          <div class="flex items-center gap-2 pt-1">
+            <span class="text-[11px] font-bold text-rose-900/75 shrink-0">깃허브 저장소 경로:</span>
+            <input type="text" id="setupRepoPathInput" placeholder="예: yewon9594-lgtm/cowjacowja"
+              class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 text-xs font-bold">
+          </div>
+        </div>
+
+        <div id="setupFeedbackBox" class="hidden rounded-xl p-3 text-xs font-extrabold leading-relaxed border"></div>
+
+        <button type="submit" id="setupSubmitBtn"
+          class="w-full py-3 rounded-2xl bg-[#e11d74] hover:bg-pink-700 text-white text-sm font-extrabold shadow-sm transition">
+          🔒 비밀번호 설정 및 모든 브라우저 영구 연동하기
+        </button>
+
+        <div class="flex items-center justify-between pt-1 text-[11px] font-bold text-rose-900/70">
+          <button type="button" id="backToUnlockBtn" onclick="switchSetupToUnlockMode()" class="hidden underline hover:text-[#e11d74]">
+            ← 비밀번호 입력 화면으로 돌아가기
+          </button>
+          <button type="button" onclick="enterPreviewWithoutCloud()" class="underline hover:text-rose-950 ml-auto">
+            일단 미리보기 모드로 바로 열기 →
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 상단 고정 헤더 ==================== -->
   <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-pink-200 shadow-xs">
     <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-3">
@@ -48,13 +136,17 @@
         <div>
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="text-base sm:text-xl font-extrabold text-[#291522]">1학년 정보 수행평가 통합 채점 시스템</h1>
-            <button type="button" onclick="openCloudGithubModal()" id="saveStatusBadge"
+            <button type="button" onclick="openVaultSetupModal()" id="saveStatusBadge"
               class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-extrabold transition cursor-pointer">
-              🟠 저장 상태 확인 중...
+              🟠 연동 확인 중...
             </button>
             <button type="button" onclick="manualSyncNow()" id="manualSyncNowBtn"
-              class="hidden px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition cursor-pointer">
-              🔄 지금 동기화
+              class="hidden px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition">
+              🔄 최신 동기화
+            </button>
+            <button type="button" onclick="lockNow()" id="lockNowBtn"
+              class="hidden px-2.5 py-1 rounded-full bg-rose-100 hover:bg-rose-200 text-[#e11d74] text-xs font-extrabold transition">
+              🔒 화면 잠그기
             </button>
           </div>
           <p class="text-xs text-rose-900/75 font-semibold mt-0.5">
@@ -63,24 +155,18 @@
         </div>
       </div>
 
-      <!-- 우측 상단 도구 모음 -->
       <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-        <button type="button" onclick="openCloudGithubModal()"
+        <button type="button" onclick="openVaultSetupModal()"
           class="px-3 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs transition">
-          ☁️ 깃허브 실시간 연동 설정
+          🔐 비밀번호 · 깃허브 연동
         </button>
         <button type="button" onclick="copyCleanHtmlForGithub()"
-          class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs transition"
-          title="깃허브 index.html 편집창에 붙여넣을 깨끗한 전체 코드를 복사합니다">
+          class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs transition">
           📋 깃허브용 코드 복사
         </button>
         <button type="button" onclick="downloadIndexHtmlForGithub()"
           class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition">
           📥 index.html 저장
-        </button>
-        <button type="button" onclick="copyShareableDataUrl()"
-          class="px-3 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold transition">
-          🔗 데이터 링크 복사
         </button>
         <button type="button" onclick="openSettingsModal()"
           class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-950 border border-pink-200 text-xs font-extrabold transition">
@@ -98,14 +184,11 @@
     </div>
   </header>
 
-  <!-- 메인 컨테이너 -->
+  <!-- ==================== 메인 화면 ==================== -->
   <main class="max-w-[1440px] mx-auto px-4 sm:px-6 pt-4 space-y-4">
-
-    <!-- 학급 선택 및 학생 명단 관리 바 -->
     <section class="bg-white rounded-3xl border border-pink-200 p-4 shadow-xs space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5" id="classTabList"></div>
-
         <div class="flex flex-wrap items-center gap-1.5">
           <button type="button" onclick="openAutoSplitRosterModal()"
             class="px-3.5 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs transition">
@@ -123,80 +206,61 @@
             class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
             학급 추가·이름 변경
           </button>
-          <div class="relative">
-            <input type="text" id="studentSearchInput" oninput="handleSearchInput(this.value)"
-              placeholder="🔍 학번 또는 이름 검색..."
-              class="w-44 sm:w-52 px-3 py-2 rounded-xl border border-pink-200 bg-pink-50/40 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
-          </div>
+          <input type="text" id="studentSearchInput" oninput="handleSearchInput(this.value)"
+            placeholder="🔍 학번 또는 이름 검색..."
+            class="w-44 sm:w-52 px-3 py-2 rounded-xl border border-pink-200 bg-pink-50/40 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
         </div>
       </div>
-
-      <!-- 5단계 채점 영역 탭 -->
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1" id="stepTabBar"></div>
     </section>
 
-    <!-- 현재 선택된 단계의 채점 화면 컨테이너 -->
     <section id="activeTabContainer" class="space-y-4"></section>
-
   </main>
 
   <!-- ==================== 모달 1: 학번·파일 입력 → 반 자동 분류 저장 ==================== -->
-  <div id="rosterAutoModal" class="hidden fixed inset-0 z-50 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="rosterAutoModal" class="hidden fixed inset-0 z-40 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-extrabold text-[#291522]">🪄 학번 · 엑셀 파일 입력 → 반 자동 분류 저장</h2>
         <button type="button" onclick="closeModal('rosterAutoModal')" class="w-8 h-8 rounded-full bg-pink-50 hover:bg-pink-100 text-rose-900 font-black">✕</button>
       </div>
       <p class="text-xs text-rose-900/80 font-semibold leading-relaxed">
-        학번 앞자리(예: <b>10101</b> → 1학년 1반, <b>10205</b> → 1학년 2반, <b>1312</b> → 1학년 3반)를 자동으로 분석해 각 반에 알아서 나누어 저장합니다. 이미 채점한 학생의 점수는 그대로 유지됩니다!
+        학번 앞자리(예: <b>10101</b> → 1학년 1반, <b>10205</b> → 1학년 2반, <b>1312</b> → 1학년 3반)를 분석해 각 반에 알아서 나누어 저장합니다. 이미 채점한 점수는 그대로 유지됩니다!
       </p>
-
-      <!-- 파일 업로드 드롭존 -->
-      <label id="rosterFileDropZone"
-        class="block border-2 border-dashed border-pink-300 hover:border-[#e11d74] bg-pink-50/50 rounded-2xl p-4 text-center cursor-pointer transition">
+      <label class="block border-2 border-dashed border-pink-300 hover:border-[#e11d74] bg-pink-50/50 rounded-2xl p-4 text-center cursor-pointer transition">
         <div class="text-sm font-extrabold text-[#e11d74]">📂 나이스 명렬표 엑셀(.xlsx/.xls), CSV(.csv), 텍스트(.txt) 또는 엔트리(.zip/.ent) 파일 선택</div>
-        <div class="text-xs text-rose-900/70 font-medium mt-1">여기를 클릭하거나 파일을 끌어다 놓으면 아래 입력창에 학번과 이름이 자동으로 채워집니다</div>
+        <div class="text-xs text-rose-900/70 font-medium mt-1">파일을 선택하면 아래 입력창에 학번과 이름이 자동으로 채워집니다</div>
         <input type="file" multiple accept=".xlsx,.xls,.csv,.txt,.zip,.ent" class="hidden" onchange="handleRosterFileImport(event)">
       </label>
-
       <div class="space-y-1.5">
-        <label class="block text-xs font-extrabold text-rose-950">
-          학번과 이름 붙여넣기 (범위 입력 가능: 예 <code class="bg-pink-100 px-1.5 py-0.5 rounded">10101~10128</code>, <code class="bg-pink-100 px-1.5 py-0.5 rounded">10201 김민준</code>, 학번이 없으면 현재 선택된 반에 추가됨)
-        </label>
+        <label class="block text-xs font-extrabold text-rose-950">학번과 이름 붙여넣기 (범위 입력 가능: <code class="bg-pink-100 px-1 rounded">10101~10128</code>, <code class="bg-pink-100 px-1 rounded">10201 김민준</code>)</label>
         <textarea id="autoRosterTextarea" rows="8"
-          placeholder="예시 1) 나이스/엑셀 복사 붙여넣기:&#10;10101 김민준&#10;10102 이서연&#10;10201 박지호&#10;&#10;예시 2) 학번 범위로 한 번에 생성:&#10;10101~10127&#10;10201~10226"
+          placeholder="10101 김민준&#10;10102 이서연&#10;10201~10227"
           class="w-full p-3.5 rounded-2xl border-2 border-pink-200 bg-pink-50/30 text-xs sm:text-sm font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none"></textarea>
       </div>
-
       <label class="flex items-center gap-2 text-xs font-extrabold text-rose-900 cursor-pointer">
         <input type="checkbox" id="replaceSampleOnImportChk" checked class="w-4 h-4 accent-[#e11d74] rounded">
-        <span>아직 채점하지 않은 기본 예시 명단(김민준·이서연 등)은 자동으로 지우고 등록하기</span>
+        <span>아직 채점하지 않은 기본 예시 명단(김민준·이서연 등)은 자동으로 비우고 등록하기</span>
       </label>
-
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="closeModal('rosterAutoModal')" class="px-4 py-2.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-rose-900 text-xs font-extrabold">취소</button>
-        <button type="button" onclick="applyAutoSplitRoster()" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold shadow-xs">
-          🪄 반별로 자동 나누어 저장하기
-        </button>
+        <button type="button" onclick="applyAutoSplitRoster()" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold">🪄 반별로 자동 나누어 저장하기</button>
       </div>
     </div>
   </div>
 
   <!-- ==================== 모달 2: 현재 반 명단 개별 수정 ==================== -->
-  <div id="classRosterEditModal" class="hidden fixed inset-0 z-50 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="classRosterEditModal" class="hidden fixed inset-0 z-40 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-2xl w-full max-h-[90vh] flex flex-col p-6 shadow-xl space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-lg font-extrabold text-[#291522]">✏️ <span id="editModalClassName"></span> 학생 명단 개별 수정</h2>
         <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" onclick="sortCurrentClassByStudentNo()" class="px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] text-xs font-extrabold">🔢 학번순 자동 정렬</button>
+          <button type="button" onclick="sortCurrentClassByStudentNo()" class="px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] text-xs font-extrabold">🔢 학번순 정렬</button>
           <button type="button" onclick="convertShortNoToFiveDigit()" class="px-3 py-1.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-rose-900 text-xs font-bold">출석번호 → 5자리 학번 변환</button>
-          <button type="button" onclick="clearCurrentClassUntouchedSamples()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">예시 학생만 비우기</button>
+          <button type="button" onclick="clearCurrentClassUntouchedSamples()" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold">예시 학생 비우기</button>
           <button type="button" onclick="closeModal('classRosterEditModal')" class="w-8 h-8 rounded-full bg-pink-50 hover:bg-pink-100 text-rose-900 font-black">✕</button>
         </div>
       </div>
-      <p class="text-xs text-rose-900/75 font-semibold">
-        칸을 클릭해 학번과 이름을 수정하면 <b>한 글자마다 즉시 자동 저장</b>되며 기존 채점 점수는 그대로 보존됩니다.
-      </p>
       <div class="overflow-y-auto flex-1 border border-pink-200 rounded-2xl">
         <table class="w-full text-left border-collapse">
           <thead class="bg-pink-50 sticky top-0 text-xs font-extrabold text-rose-950 border-b border-pink-200">
@@ -204,21 +268,21 @@
               <th class="py-2.5 px-3 w-14 text-center">순서</th>
               <th class="py-2.5 px-3 w-36">학번</th>
               <th class="py-2.5 px-3">이름</th>
-              <th class="py-2.5 px-3 w-36 text-center">순서 이동 / 삭제</th>
+              <th class="py-2.5 px-3 w-36 text-center">이동 / 삭제</th>
             </tr>
           </thead>
           <tbody id="classRosterEditTbody" class="divide-y divide-pink-100 text-xs sm:text-sm"></tbody>
         </table>
       </div>
       <div class="flex items-center justify-between pt-1">
-        <button type="button" onclick="addSingleStudentInEditModal()" class="px-3.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold">+ 맨 아래 학생 1명 추가</button>
-        <button type="button" onclick="closeModal('classRosterEditModal')" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold">수정 완료 (자동 저장됨)</button>
+        <button type="button" onclick="addSingleStudentInEditModal()" class="px-3.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold">+ 학생 1명 추가</button>
+        <button type="button" onclick="closeModal('classRosterEditModal')" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold">수정 완료</button>
       </div>
     </div>
   </div>
 
-  <!-- ==================== 모달 3: 학급 추가·이름 변경·삭제 ==================== -->
-  <div id="classManageModal" class="hidden fixed inset-0 z-50 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <!-- ==================== 모달 3: 학급 관리 ==================== -->
+  <div id="classManageModal" class="hidden fixed inset-0 z-40 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-lg w-full max-h-[88vh] overflow-y-auto p-6 shadow-xl space-y-4">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-extrabold text-[#291522]">🏫 학급 이름 변경 · 반 추가 · 삭제</h2>
@@ -232,87 +296,48 @@
     </div>
   </div>
 
-  <!-- ==================== 모달 4: 평가계획서 배점 기준 설정 ==================== -->
-  <div id="settingsModal" class="hidden fixed inset-0 z-50 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <!-- ==================== 모달 4: 배점 기준 설정 ==================== -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-5">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-extrabold text-[#291522]">⚙️ 평가계획서 배점 및 구간 환산 기준 설정</h2>
         <button type="button" onclick="closeModal('settingsModal')" class="w-8 h-8 rounded-full bg-pink-50 hover:bg-pink-100 text-rose-900 font-black">✕</button>
       </div>
-
-      <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-4 space-y-2">
-        <div class="text-xs sm:text-sm font-extrabold text-[#e11d74]">📌 평가계획서 공식 배점 무결성 규칙 (자동 적용 중)</div>
-        <p class="text-xs text-rose-900/85 font-semibold leading-relaxed">
-          • <b>가. 프로젝트 1 (50점)</b> = 엔트리 프로그래밍 미션(30점: 6~30점 짝수) + 수업 시간 엔트리 과제(20점: 20/16/12/8/4점) → <b>9점 또는 10~50점 짝수만 산출</b><br>
-          • <b>나. 프로젝트 2 (50점)</b> = 토론 3개 영역 합계(30점: 6~30점 짝수) + 단원평가 1·2회차 환산(20점: 20/16/12/8/4점) → <b>9점 또는 10~50점 짝수만 산출</b>
-        </p>
+      <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-4 text-xs text-rose-900/90 font-semibold leading-relaxed">
+        • <b>가. 프로젝트 1 (50점)</b> = 엔트리 프로그래밍 미션(30점: 6~30점 짝수) + 수업 시간 엔트리 과제(20점: 20/16/12/8/4점) → <b>9점 또는 10~50점 짝수</b><br>
+        • <b>나. 프로젝트 2 (50점)</b> = 토론 3개 영역(30점: 6~30점 짝수) + 단원평가 1·2회차 환산(20점: 20/16/12/8/4점) → <b>9점 또는 10~50점 짝수</b>
       </div>
-
-      <!-- 수업 시간 과제 달성률 구간 설정 -->
       <div class="space-y-2">
-        <h3 class="text-sm font-extrabold text-rose-950">1. 수업 시간 엔트리 과제 달성률(%) → 20 / 16 / 12 / 8 / 4점 환산 기준</h3>
+        <h3 class="text-sm font-extrabold text-rose-950">1. 수업 시간 엔트리 과제 달성률(%) → 20 / 16 / 12 / 8 / 4점 기준</h3>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-bold">
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-[#e11d74] block mb-1">20점 기준 (이상 %)</span>
-            <input type="number" id="setTaskCut20" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">16점 기준 (이상 %)</span>
-            <input type="number" id="setTaskCut16" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">12점 기준 (이상 %)</span>
-            <input type="number" id="setTaskCut12" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">8점 기준 (이상 %, 미만은 4점)</span>
-            <input type="number" id="setTaskCut8" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="text-[#e11d74] block mb-1">20점 이상(%)</span><input type="number" id="setTaskCut20" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">16점 이상(%)</span><input type="number" id="setTaskCut16" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">12점 이상(%)</span><input type="number" id="setTaskCut12" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">8점 이상(미만 4점)</span><input type="number" id="setTaskCut8" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
         </div>
       </div>
-
-      <!-- 단원평가 총 문항 수 및 17문항 합산 구간 설정 -->
       <div class="space-y-2">
         <h3 class="text-sm font-extrabold text-rose-950">2. 단원평가 문항 수 및 합산 맞은 개수 → 20 / 16 / 12 / 8 / 4점 기준</h3>
         <div class="grid grid-cols-2 gap-2 text-xs font-bold">
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">1회차 단원평가 총 문항 수 (기본 10문제)</span>
-            <input type="number" id="setExam1MaxQ" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">2회차 단원평가 총 문항 수 (기본 7문제)</span>
-            <input type="number" id="setExam2MaxQ" min="1" max="100" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">1회차 총 문항 수 (기본 10)</span><input type="number" id="setExam1MaxQ" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">2회차 총 문항 수 (기본 7)</span><input type="number" id="setExam2MaxQ" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-bold">
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-[#e11d74] block mb-1">20점 최소 맞은 개수</span>
-            <input type="number" id="setExamCnt20" min="1" max="200" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">16점 최소 맞은 개수</span>
-            <input type="number" id="setExamCnt16" min="1" max="200" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">12점 최소 맞은 개수</span>
-            <input type="number" id="setExamCnt12" min="1" max="200" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
-          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5">
-            <span class="text-rose-900 block mb-1">8점 최소 개수 (미만 4점)</span>
-            <input type="number" id="setExamCnt8" min="1" max="200" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold">
-          </label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="text-[#e11d74] block mb-1">20점 최소 개수</span><input type="number" id="setExamCnt20" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">16점 최소 개수</span><input type="number" id="setExamCnt16" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">12점 최소 개수</span><input type="number" id="setExamCnt12" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
+          <label class="bg-pink-50/50 border border-pink-200 rounded-xl p-2.5"><span class="block mb-1">8점 최소(미만 4점)</span><input type="number" id="setExamCnt8" class="w-full px-2 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold"></label>
         </div>
       </div>
-
       <div class="flex justify-end gap-2 pt-2">
         <button type="button" onclick="closeModal('settingsModal')" class="px-4 py-2.5 rounded-xl bg-pink-50 hover:bg-pink-100 text-rose-900 text-xs font-extrabold">취소</button>
-        <button type="button" onclick="saveSettingsFromModal()" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold">설정 저장 및 즉시 재계산</button>
+        <button type="button" onclick="saveSettingsFromModal()" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold">설정 저장</button>
       </div>
     </div>
   </div>
 
   <!-- ==================== 모달 5: 엔트리 작품 분석 상세 리포트 ==================== -->
-  <div id="reportModal" class="hidden fixed inset-0 z-50 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="reportModal" class="hidden fixed inset-0 z-40 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-xl space-y-4">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-extrabold text-[#291522]" id="reportModalTitle">🔎 엔트리 작품 블록 정밀 분석 리포트</h2>
@@ -325,101 +350,20 @@
     </div>
   </div>
 
-  <!-- ==================== 모달 6: 깃허브 실시간 클라우드 연동 설정 ==================== -->
-  <div id="cloudGithubModal" class="hidden fixed inset-0 z-50 bg-rose-950/50 backdrop-blur-xs flex items-center justify-center p-4">
-    <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 shadow-xl space-y-4">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-lg font-extrabold text-[#291522]">☁️ 깃허브(GitHub) 실시간 데이터 자동 연동</h2>
-          <p class="text-xs text-rose-900/75 font-semibold mt-0.5">한 번만 토큰을 연결하면 새 창 · 크롬↔엣지 · 학교↔집 어디서 열어도 점수가 똑같이 유지됩니다!</p>
-        </div>
-        <button type="button" onclick="closeModal('cloudGithubModal')" class="w-8 h-8 rounded-full bg-pink-50 hover:bg-pink-100 text-rose-900 font-black">✕</button>
-      </div>
-
-      <div id="cloudModalStatusPill" class="px-3.5 py-2 rounded-2xl bg-amber-100 text-amber-900 text-xs font-extrabold">
-        🟠 아직 이 브라우저에 깃허브 자동 저장 토큰이 연결되지 않았습니다
-      </div>
-
-      <!-- 3단계 안내 -->
-      <div class="bg-pink-50/60 border border-pink-200 rounded-2xl p-4 space-y-2.5 text-xs">
-        <div class="font-extrabold text-rose-950 text-sm">🚀 30초 연동 방법 (비공개 Gist 저장소 자동 생성 — 학생 이름 외부 비공개)</div>
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-pink-200">
-          <span class="font-bold text-rose-950">1단계. 오른쪽 버튼을 눌러 열린 깃허브 화면 맨 아래 초록색 <b>[Generate token]</b> 클릭 후 <code class="bg-pink-100 px-1 rounded">ghp_...</code> 복사</span>
-          <a href="https://github.com/settings/tokens/new?description=Shinhyun_Info_Grading_Sync&scopes=gist" target="_blank" rel="noopener noreferrer"
-            class="px-3 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shrink-0">
-            🔑 토큰 1클릭 발급 페이지 열기
-          </a>
-        </div>
-        <div class="bg-white p-3 rounded-xl border border-pink-200 space-y-2">
-          <label class="block font-extrabold text-rose-950">2단계. 복사한 GitHub 토큰(<code class="bg-pink-100 px-1 rounded">ghp_...</code>)을 아래 칸에 붙여넣고 [☁️ 깃허브 자동 저장 연결하기] 클릭</label>
-          <input type="password" id="ghTokenInput" placeholder="여기에 ghp_... 토큰을 붙여넣으세요"
-            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-pink-300 bg-pink-50/30 text-xs sm:text-sm font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
-          <div class="flex flex-wrap items-center gap-2 pt-1">
-            <span class="text-[11px] font-bold text-rose-900/75">기존 Gist ID (비워두면 계정에서 자동으로 찾거나 새로 만듭니다):</span>
-            <input type="text" id="ghGistIdInput" placeholder="자동 탐색됨 (비워두셔도 됩니다)"
-              class="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg border border-pink-200 text-xs font-bold">
-          </div>
-        </div>
-      </div>
-
-      <!-- 연결 피드백 -->
-      <div id="ghConnectFeedbackBox" class="hidden rounded-2xl p-3.5 text-xs font-extrabold leading-relaxed border"></div>
-
-      <!-- 연결 완료 후 다른 브라우저/다른 PC 1클릭 링크 -->
-      <div id="ghConnectedQuickLinkBox" class="hidden bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4 space-y-2">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-xs sm:text-sm font-extrabold text-emerald-900">
-            ✅ 깃허브 실시간 연동 중 (<span id="ghConnectedUserLabel">연결됨</span>)
-          </div>
-          <button type="button" onclick="copyOneClickAutoConnectUrl()"
-            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs">
-            🔑 다른 창(크롬↔엣지) · 다른 PC 1클릭 자동연동 링크 복사
-          </button>
-        </div>
-        <p class="text-[11px] text-emerald-900/90 font-semibold leading-relaxed">
-          * 깃허브 페이지 주소(<code class="bg-emerald-100 px-1 rounded">github.io</code>)나 다른 브라우저(크롬↔엣지), 집/학교 PC에서 위 초록색 버튼으로 복사한 링크를 <b>딱 한 번만 주소창에 붙여넣어 여시면</b> 토큰 재입력 없이 양쪽이 실시간으로 똑같이 연동됩니다!
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button type="button" onclick="disconnectGithubSync()" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold">
-          연결 해제
-        </button>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" onclick="forcePullFromGithub()" class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-extrabold">
-            📥 깃허브 저장본 불러오기
-          </button>
-          <button type="button" onclick="forcePushToGithub()" class="px-3 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-300 text-xs font-extrabold">
-            📤 현재 화면으로 깃허브 덮어쓰기
-          </button>
-          <button type="button" onclick="saveAndConnectGithubSync()" class="px-4 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs sm:text-sm font-extrabold shadow-xs">
-            ☁️ 깃허브 자동 저장 연결하기
-          </button>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <!-- 토스트 알림 -->
   <div id="toastBox" class="hidden fixed bottom-5 right-5 z-50 max-w-md bg-[#291522] text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs sm:text-sm font-bold">
     <span id="toastIcon">✅</span>
     <span id="toastText">저장되었습니다.</span>
   </div>
 
-  <!-- 초기 내장 데이터 슬롯 (파일로 저장할 때 활용, 깃허브 배포 시 null 유지) -->
-  <script id="embeddedInitialData" type="application/json" data-app-own="1">null</script>
+  <!-- 암호화된 금고 내장 슬롯 (평문 토큰·학생 정보 없음, AES-256-GCM 암호문만 선택 저장) -->
+  <script id="embeddedEncryptedVault" type="application/json" data-app-own="1">null</script>
 
   <!-- 메인 애플리케이션 스크립트 -->
   <script id="appMainScript" data-app-own="1">
     // =====================================================================
-    // 1. 상수 및 평가계획서 배점 체계 정의
+    // 1. 기본 상수 및 평가계획서 배점 데이터
     // =====================================================================
-    const STORAGE_KEY = 'shinhyun_info_grading_state_v5';
-    const SYNC_CFG_KEY = 'shinhyun_github_sync_cfg_v5';
-    const IDB_NAME = 'ShinhyunInfoGradingDB_v5';
-    const IDB_STORE = 'gradingStore';
-    const CLIENT_SESSION_ID = 'sess_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
-
     const STEP_TABS = [
       { id: 'p1_missions', num: '①', title: '프로젝트 1 : 엔트리 미션 자동 채점', badge: '30점 만점' },
       { id: 'p1_tasks',    num: '②', title: '프로젝트 1 : 수업 시간 엔트리 과제', badge: '20점 만점' },
@@ -458,37 +402,36 @@
       '10601': '배서준', '10602': '류채원'
     };
 
-    let appState = null;
+    // 메모리 내 상태 (브라우저 localStorage 미사용 — 보안 및 크로스 브라우저 일관성 보장)
+    window.appState = null;
     let searchQuery = '';
     let selectedTaskUploadIndex = 0;
 
-    // 깃허브 동기화 설정
-    let githubSyncConfig = {
-      enabled: false,
+    // 복호화된 메모리 세션 및 암호화 금고(vault) 메타데이터
+    let activeVaultCipher = null; // { version: 1, salt, iv, cipher, repoPath }
+    let githubSession = {
+      connected: false,
       token: '',
       gistId: '',
-      username: ''
+      username: '',
+      repoPath: ''
     };
     let githubPushTimer = null;
     let isGithubSaving = false;
     let pendingGithubPush = false;
-    let urlHashTimer = null;
-
-    const liveChannel = (typeof BroadcastChannel !== 'undefined')
-      ? new BroadcastChannel('shinhyun_grading_channel_v5')
-      : null;
+    let toastTimer = null;
 
     // =====================================================================
-    // 2. 초기 데이터 생성 및 정규화
+    // 2. 학생 · 학급 상태 초기화 및 정규화
     // =====================================================================
     function createStudent(studentNo, name, taskCount = 5) {
       return {
         id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
         studentNo: String(studentNo || '').trim(),
         name: String(name || '').trim(),
-        examType: '', // 'A' | 'B' | 'C' | ''
+        examType: '',
         uploadedFileName: '',
-        paperAnswer: 'complete', // 'complete'(4점) | 'partial'(2점) | 'none'(0점)
+        paperAnswer: 'complete',
         missions: { m1: 'none', m2: 'none', m3: 'none', m4: 'none', m5: 'none' },
         missionManualScore: null,
         analysisReport: null,
@@ -506,43 +449,41 @@
     }
 
     function createDefaultState() {
-      const classSpecs = [
-        { id: 'cls_1', name: '1학년 1반', taskCount: 5, samples: [['10101', '김민준'], ['10102', '이서연'], ['10103', '박지호'], ['10104', '최수아']] },
-        { id: 'cls_2', name: '1학년 2반', taskCount: 5, samples: [['10201', '강하은'], ['10202', '윤도현'], ['10203', '정우진']] },
-        { id: 'cls_3', name: '1학년 3반', taskCount: 5, samples: [['10301', '송지아'], ['10302', '임시우']] },
-        { id: 'cls_4', name: '1학년 4반', taskCount: 5, samples: [['10401', '한소율'], ['10402', '오준서']] },
-        { id: 'cls_5', name: '1학년 5반', taskCount: 5, samples: [['10501', '신유나'], ['10502', '조현우']] },
-        { id: 'cls_6', name: '1학년 6반', taskCount: 5, samples: [['10601', '배서준'], ['10602', '류채원']] }
+      const specs = [
+        { id: 'cls_1', name: '1학년 1반', samples: [['10101', '김민준'], ['10102', '이서연'], ['10103', '박지호'], ['10104', '최수아']] },
+        { id: 'cls_2', name: '1학년 2반', samples: [['10201', '강하은'], ['10202', '윤도현'], ['10203', '정우진']] },
+        { id: 'cls_3', name: '1학년 3반', samples: [['10301', '송지아'], ['10302', '임시우']] },
+        { id: 'cls_4', name: '1학년 4반', samples: [['10401', '한소율'], ['10402', '오준서']] },
+        { id: 'cls_5', name: '1학년 5반', samples: [['10501', '신유나'], ['10502', '조현우']] },
+        { id: 'cls_6', name: '1학년 6반', samples: [['10601', '배서준'], ['10602', '류채원']] }
       ];
       return {
-        version: 5,
+        version: 6,
         updatedAt: 0,
         activeClassId: 'cls_1',
         activeTab: 'p1_missions',
         settings: {
-          p1ScoringMode: 'paper_plus_5', // 'paper_plus_5' | 'entry_only_5'
+          p1ScoringMode: 'paper_plus_5',
           taskCutoffs: { c20: 85, c16: 70, c12: 50, c8: 25 },
           debateScoringMode: 'equal_10_10_10',
-          debateFocusArea: 'all', // 'all' | 'outline' | 'live' | 'jury'
+          debateFocusArea: 'all',
           exam1MaxQ: 10,
           exam2MaxQ: 7,
-          examConversionMode: 'total_count', // 'total_count' | 'equal_ratio'
+          examConversionMode: 'total_count',
           examCountCutoffs: { c20: 15, c16: 12, c12: 9, c8: 5 }
         },
-        classes: classSpecs.map(c => ({
+        classes: specs.map(c => ({
           id: c.id,
           name: c.name,
-          taskCount: c.taskCount,
-          students: c.samples.map(([no, nm]) => createStudent(no, nm, c.taskCount))
+          taskCount: 5,
+          students: c.samples.map(([no, nm]) => createStudent(no, nm, 5))
         }))
       };
     }
 
-    function normalizeParsedState(raw) {
+    function normalizeState(raw) {
       const def = createDefaultState();
-      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.classes) || raw.classes.length === 0) {
-        return def;
-      }
+      if (!raw || typeof raw !== 'object' || !Array.isArray(raw.classes) || !raw.classes.length) return def;
       const settings = Object.assign({}, def.settings, raw.settings || {});
       settings.taskCutoffs = Object.assign({}, def.settings.taskCutoffs, raw.settings?.taskCutoffs || {});
       settings.examCountCutoffs = Object.assign({}, def.settings.examCountCutoffs, raw.settings?.examCountCutoffs || {});
@@ -568,22 +509,14 @@
             }
           });
         }) : [];
-        return {
-          id: cls.id || ('cls_' + (idx + 1)),
-          name: cls.name || `${idx + 1}반`,
-          taskCount: tCount,
-          students
-        };
+        return { id: cls.id || ('cls_' + (idx + 1)), name: cls.name || `${idx + 1}반`, taskCount: tCount, students };
       });
 
-      const activeClassId = classes.some(c => c.id === raw.activeClassId) ? raw.activeClassId : classes[0].id;
-      const activeTab = STEP_TABS.some(t => t.id === raw.activeTab) ? raw.activeTab : 'p1_missions';
-
       return {
-        version: 5,
+        version: 6,
         updatedAt: Number(raw.updatedAt) || 0,
-        activeClassId,
-        activeTab,
+        activeClassId: classes.some(c => c.id === raw.activeClassId) ? raw.activeClassId : classes[0].id,
+        activeTab: STEP_TABS.some(t => t.id === raw.activeTab) ? raw.activeTab : 'p1_missions',
         settings,
         classes
       };
@@ -591,87 +524,564 @@
 
     function isUntouchedSampleStudent(st) {
       if (!st) return false;
-      const expected = DEFAULT_SAMPLE_MAP[String(st.studentNo || '').trim()];
-      if (!expected || st.name !== expected) return false;
+      const exp = DEFAULT_SAMPLE_MAP[String(st.studentNo || '').trim()];
+      if (!exp || st.name !== exp) return false;
       if (st.uploadedFileName || st.exam1 !== '' || st.exam2 !== '' || st.memo || st.examType) return false;
       if (st.paperAnswer && st.paperAnswer !== 'complete') return false;
       if (st.p1Penalty9 || st.p2Penalty9) return false;
-      if (st.taskManualScore !== null && st.taskManualScore !== undefined) return false;
-      if (st.examManualScore !== null && st.examManualScore !== undefined) return false;
-      if (st.missionManualScore !== null && st.missionManualScore !== undefined) return false;
+      if (st.taskManualScore !== null || st.examManualScore !== null || st.missionManualScore !== null) return false;
       if (Object.values(st.missions || {}).some(v => v !== 'none')) return false;
       if (Array.isArray(st.tasks) && st.tasks.some(v => v !== 'complete')) return false;
       return true;
     }
 
-    function isEntireAppUntouchedSample(stObj) {
+    function isEntireAppSample(stObj) {
       if (!stObj || !Array.isArray(stObj.classes) || stObj.classes.length !== 6) return false;
-      const total = stObj.classes.reduce((s, c) => s + (c.students?.length || 0), 0);
-      if (total !== Object.keys(DEFAULT_SAMPLE_MAP).length) return false;
+      const tot = stObj.classes.reduce((s, c) => s + (c.students?.length || 0), 0);
+      if (tot !== Object.keys(DEFAULT_SAMPLE_MAP).length) return false;
       return stObj.classes.every(c => (c.students || []).every(s => isUntouchedSampleStudent(s)));
     }
 
+    function getCurrentClass() {
+      return appState.classes.find(c => c.id === appState.activeClassId) || appState.classes[0];
+    }
+
+    function findStudent(studentId) {
+      const cls = getCurrentClass();
+      return cls.students.find(s => s.id === studentId) || null;
+    }
+
     // =====================================================================
-    // 3. 평가계획서 점수 계산 함수 (모든 결과 9점 또는 10~50점 짝수 보장)
+    // 3. Web Crypto PBKDF2 + AES-256-GCM 비밀번호 암호화 금고 & GitHub 연동
+    // =====================================================================
+    function detectDefaultRepoPath() {
+      const host = window.location.hostname || '';
+      const pathParts = (window.location.pathname || '/').split('/').filter(Boolean);
+      if (host.endsWith('.github.io')) {
+        const owner = host.replace('.github.io', '');
+        const repo = pathParts[0] || `${owner}.github.io`;
+        return `${owner}/${repo}`;
+      }
+      return 'yewon9594-lgtm/cowjacowja';
+    }
+
+    function u8ToB64(u8) {
+      let s = '';
+      for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+      return btoa(s);
+    }
+
+    function b64ToU8(b64) {
+      const s = atob(b64);
+      const out = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+      return out;
+    }
+
+    async function deriveAesKey(password, saltU8) {
+      const enc = new TextEncoder();
+      const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+      return crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: saltU8, iterations: 200000, hash: 'SHA-256' },
+        baseKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+    }
+
+    async function encryptVaultPayload(password, payloadObj) {
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const iv = crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKey(password, salt);
+      const plainBytes = new TextEncoder().encode(JSON.stringify(payloadObj));
+      const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plainBytes);
+      return {
+        version: 1,
+        repoPath: payloadObj.repoPath || detectDefaultRepoPath(),
+        salt: u8ToB64(salt),
+        iv: u8ToB64(iv),
+        cipher: u8ToB64(new Uint8Array(cipherBuf)),
+        createdAt: Date.now()
+      };
+    }
+
+    async function decryptVaultPayload(password, vaultObj) {
+      const salt = b64ToU8(vaultObj.salt);
+      const iv = b64ToU8(vaultObj.iv);
+      const cipher = b64ToU8(vaultObj.cipher);
+      const key = await deriveAesKey(password, salt);
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, cipher);
+      return JSON.parse(new TextDecoder().decode(plainBuf));
+    }
+
+    async function discoverVaultFromRepoOrDom() {
+      // 1) HTML 내장 암호화 금고 확인
+      try {
+        const embText = document.getElementById('embeddedEncryptedVault')?.textContent?.trim();
+        if (embText && embText !== 'null') {
+          const parsed = JSON.parse(embText);
+          if (parsed && parsed.cipher && parsed.salt && parsed.iv) return parsed;
+        }
+      } catch (e) {}
+
+      // 2) GitHub 저장소에서 auth-vault.json 즉시 조회 (CDN 캐시 우회)
+      const repoPath = detectDefaultRepoPath();
+      if (repoPath && repoPath.includes('/')) {
+        try {
+          const apiRes = await fetch(`https://api.github.com/repos/${repoPath}/contents/auth-vault.json?_=${Date.now()}`, {
+            cache: 'no-store',
+            headers: { 'Accept': 'application/vnd.github+json' }
+          });
+          if (apiRes.ok) {
+            const meta = await apiRes.json();
+            if (meta && meta.content) {
+              const decoded = new TextDecoder().decode(b64ToU8(meta.content.replace(/\s+/g, '')));
+              const v = JSON.parse(decoded);
+              if (v && v.cipher && v.salt) return v;
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 3) 같은 경로 정적 파일 폴백
+      if (window.location.hostname.endsWith('.github.io')) {
+        try {
+          const relRes = await fetch(`./auth-vault.json?_=${Date.now()}`, { cache: 'no-store' });
+          if (relRes.ok) {
+            const v = await relRes.json();
+            if (v && v.cipher && v.salt) return v;
+          }
+        } catch (e) {}
+      }
+      return null;
+    }
+
+    async function commitEncryptedVaultToRepo(token, repoPath, vaultObj) {
+      const apiUrl = `https://api.github.com/repos/${repoPath}/contents/auth-vault.json`;
+      let existingSha = '';
+      try {
+        const getRes = await fetch(`${apiUrl}?_=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` }
+        });
+        if (getRes.ok) {
+          const cur = await getRes.json();
+          existingSha = cur.sha || '';
+        }
+      } catch (e) {}
+
+      const contentB64 = u8ToB64(new TextEncoder().encode(JSON.stringify(vaultObj, null, 2)));
+      const body = {
+        message: '비밀번호 암호화 연동 금고(auth-vault.json) 업데이트',
+        content: contentB64
+      };
+      if (existingSha) body.sha = existingSha;
+
+      const putRes = await fetch(apiUrl, {
+        method: 'PUT',
+        headers: {
+          'Accept': 'application/vnd.github+json',
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(body)
+      });
+      return putRes.ok;
+    }
+
+    async function findExistingGradingGistId(token) {
+      try {
+        const res = await fetch(`https://api.github.com/gists?per_page=100&_=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) return '';
+        const list = await res.json();
+        if (!Array.isArray(list)) return '';
+        const hits = list.filter(g => g?.files?.['grading-data.json']);
+        if (!hits.length) return '';
+        hits.sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
+        return hits[0].id || '';
+      } catch (e) { return ''; }
+    }
+
+    async function fetchRemoteGistState(token, gistId) {
+      if (!token || !gistId) return null;
+      try {
+        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(gistId)}?_=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        const f = data.files?.['grading-data.json'];
+        if (!f) return null;
+        const txt = (f.truncated && f.raw_url)
+          ? await (await fetch(f.raw_url, { cache: 'no-store' })).text()
+          : f.content;
+        const parsed = JSON.parse(txt);
+        return (parsed && Array.isArray(parsed.classes)) ? parsed : null;
+      } catch (e) { return null; }
+    }
+
+    async function pushToGithubNow(showToastMsg = false) {
+      if (!githubSession.connected || !githubSession.token) return false;
+      if (isGithubSaving) { pendingGithubPush = true; return true; }
+      isGithubSaving = true;
+      updateSaveStatusUI('깃허브 저장 중...');
+      try {
+        if (!appState.updatedAt) appState.updatedAt = Date.now();
+        const isNew = !githubSession.gistId;
+        const url = isNew
+          ? 'https://api.github.com/gists'
+          : `https://api.github.com/gists/${encodeURIComponent(githubSession.gistId)}`;
+        const res = await fetch(url, {
+          method: isNew ? 'POST' : 'PATCH',
+          cache: 'no-store',
+          headers: {
+            'Accept': 'application/vnd.github+json',
+            'Authorization': `Bearer ${githubSession.token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({
+            description: '1학년 정보 수행평가 통합 채점 데이터 (자동 동기화)',
+            public: false,
+            files: { 'grading-data.json': { content: JSON.stringify(appState, null, 2) } }
+          })
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (data.id) githubSession.gistId = data.id;
+        updateSaveStatusUI('깃허브 실시간 저장됨');
+        if (showToastMsg) showToast('깃허브 클라우드에 안전하게 저장되었습니다!', '☁️');
+        return true;
+      } catch (e) {
+        updateSaveStatusUI('저장 재시도 필요');
+        showToast('깃허브 저장 중 오류가 발생했습니다. 네트워크를 확인해 주세요.', '⚠️');
+        return false;
+      } finally {
+        isGithubSaving = false;
+        if (pendingGithubPush) {
+          pendingGithubPush = false;
+          scheduleGithubPush();
+        }
+      }
+    }
+
+    function scheduleGithubPush() {
+      if (!githubSession.connected || !githubSession.token) return;
+      if (githubPushTimer) clearTimeout(githubPushTimer);
+      githubPushTimer = setTimeout(() => {
+        githubPushTimer = null;
+        pushToGithubNow(false);
+      }, 320);
+    }
+
+    function saveState() {
+      if (!appState) return;
+      appState.updatedAt = Date.now();
+      if (githubSession.connected && githubSession.token) {
+        scheduleGithubPush();
+      }
+      if (typeof window.pushStateToPreviewFirestore === 'function') {
+        window.pushStateToPreviewFirestore(appState);
+      }
+      updateSaveStatusUI();
+    }
+
+    function updateSaveStatusUI(customMsg = '') {
+      const badge = document.getElementById('saveStatusBadge');
+      const syncBtn = document.getElementById('manualSyncNowBtn');
+      const lockBtn = document.getElementById('lockNowBtn');
+      const now = new Date();
+      const tStr = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
+
+      if (githubSession.connected) {
+        if (syncBtn) syncBtn.classList.remove('hidden');
+        if (lockBtn) lockBtn.classList.remove('hidden');
+        const u = githubSession.username ? `@${githubSession.username} · ` : '';
+        if (badge) {
+          badge.className = 'px-2.5 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 text-xs font-extrabold transition cursor-pointer';
+          badge.textContent = `🟢 ${customMsg || '깃허브 실시간 연동됨'} (${u}${tStr})`;
+        }
+      } else if (window.previewFirestoreConnected) {
+        if (badge) {
+          badge.className = 'px-2.5 py-1 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-xs font-extrabold transition cursor-pointer';
+          badge.textContent = `🔵 미리보기 클라우드 저장됨 (${tStr}) — github.io 연동은 클릭`;
+        }
+      } else {
+        if (syncBtn) syncBtn.classList.add('hidden');
+        if (lockBtn) lockBtn.classList.add('hidden');
+        if (badge) {
+          badge.className = 'px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-extrabold transition cursor-pointer';
+          badge.textContent = `🟠 미리보기 상태 (${tStr}) — [🔐 비밀번호 · 깃허브 연동]을 설정하세요`;
+        }
+      }
+    }
+
+    // =====================================================================
+    // 4. 비밀번호 잠금 해제 / 최초 설정 UI 흐름
+    // =====================================================================
+    async function initLockAndVaultFlow() {
+      document.getElementById('setupRepoPathInput').value = detectDefaultRepoPath();
+      const vault = await discoverVaultFromRepoOrDom();
+      const sub = document.getElementById('lockSubtitle');
+      if (vault) {
+        activeVaultCipher = vault;
+        sub.textContent = '비밀번호를 입력하면 저장된 채점 데이터를 즉시 불러옵니다.';
+        document.getElementById('unlockFormPanel').classList.remove('hidden');
+        document.getElementById('setupVaultFormPanel').classList.add('hidden');
+        document.getElementById('backToUnlockBtn').classList.remove('hidden');
+        setTimeout(() => document.getElementById('unlockPasswordInput')?.focus(), 80);
+      } else {
+        sub.textContent = '최초 1회 비밀번호와 GitHub 토큰을 설정하면 어디서든 링크 하나로 연동됩니다.';
+        document.getElementById('unlockFormPanel').classList.add('hidden');
+        document.getElementById('setupVaultFormPanel').classList.remove('hidden');
+      }
+    }
+
+    function switchLockToSetupMode() {
+      document.getElementById('unlockFormPanel').classList.add('hidden');
+      document.getElementById('setupVaultFormPanel').classList.remove('hidden');
+      document.getElementById('setupRepoPathInput').value = activeVaultCipher?.repoPath || detectDefaultRepoPath();
+      if (activeVaultCipher) document.getElementById('backToUnlockBtn').classList.remove('hidden');
+    }
+
+    function switchSetupToUnlockMode() {
+      if (!activeVaultCipher) return;
+      document.getElementById('setupVaultFormPanel').classList.add('hidden');
+      document.getElementById('unlockFormPanel').classList.remove('hidden');
+    }
+
+    function openVaultSetupModal() {
+      document.getElementById('lockScreenOverlay').classList.remove('hidden');
+      switchLockToSetupMode();
+    }
+
+    function enterPreviewWithoutCloud() {
+      document.getElementById('lockScreenOverlay').classList.add('hidden');
+      renderAll();
+      updateSaveStatusUI();
+    }
+
+    function lockNow() {
+      githubSession = { connected: false, token: '', gistId: '', username: '', repoPath: '' };
+      document.getElementById('unlockPasswordInput').value = '';
+      document.getElementById('lockScreenOverlay').classList.remove('hidden');
+      if (activeVaultCipher) {
+        switchSetupToUnlockMode();
+      } else {
+        switchLockToSetupMode();
+      }
+      updateSaveStatusUI();
+    }
+
+    async function unlockWithPassword(e) {
+      e.preventDefault();
+      const pw = document.getElementById('unlockPasswordInput').value || '';
+      const errBox = document.getElementById('unlockErrorBox');
+      const btn = document.getElementById('unlockSubmitBtn');
+      errBox.classList.add('hidden');
+      if (!pw) {
+        errBox.textContent = '비밀번호를 입력해 주세요.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = '⏳ 비밀번호 확인 및 최신 데이터 불러오는 중...';
+      try {
+        const secret = await decryptVaultPayload(pw, activeVaultCipher);
+        let gistId = secret.gistId || await findExistingGradingGistId(secret.token);
+        const remote = await fetchRemoteGistState(secret.token, gistId);
+        githubSession = {
+          connected: true,
+          token: secret.token,
+          gistId: gistId || '',
+          username: secret.username || '',
+          repoPath: secret.repoPath || activeVaultCipher.repoPath || detectDefaultRepoPath()
+        };
+        if (remote) {
+          appState = normalizeState(remote);
+        }
+        document.getElementById('lockScreenOverlay').classList.add('hidden');
+        document.getElementById('unlockPasswordInput').value = '';
+        renderAll();
+        updateSaveStatusUI('잠금 해제 및 동기화 완료');
+        showToast('환영합니다! 최신 채점 데이터를 불러왔습니다.', '🔓');
+      } catch (err) {
+        errBox.textContent = '❌ 비밀번호가 일치하지 않습니다. 다시 입력해 주세요.';
+        errBox.classList.remove('hidden');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔓 잠금 해제 및 저장된 채점 데이터 불러오기';
+      }
+    }
+
+    function showSetupFeedback(msg, isErr) {
+      const box = document.getElementById('setupFeedbackBox');
+      box.className = isErr
+        ? 'rounded-xl p-3 text-xs font-extrabold leading-relaxed border bg-rose-50 border-rose-300 text-rose-800'
+        : 'rounded-xl p-3 text-xs font-extrabold leading-relaxed border bg-emerald-50 border-emerald-300 text-emerald-900';
+      box.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    async function setupPasswordAndConnectGithub(e) {
+      e.preventDefault();
+      const token = (document.getElementById('setupGhTokenInput').value || '').replace(/\s+/g, '');
+      const pw1 = document.getElementById('setupPw1Input').value || '';
+      const pw2 = document.getElementById('setupPw2Input').value || '';
+      const repoPath = (document.getElementById('setupRepoPathInput').value || '').trim() || detectDefaultRepoPath();
+      const btn = document.getElementById('setupSubmitBtn');
+
+      if (!token) return showSetupFeedback('⚠️ 1단계에서 발급받은 ghp_... 토큰을 입력해 주세요.', true);
+      if (pw1.length < 4) return showSetupFeedback('⚠️ 비밀번호는 최소 4자리 이상으로 설정해 주세요.', true);
+      if (pw1 !== pw2) return showSetupFeedback('⚠️ 두 번 입력한 비밀번호가 서로 다릅니다.', true);
+
+      btn.disabled = true;
+      btn.textContent = '⏳ 암호화 금고 생성 및 깃허브 연동 중...';
+      showSetupFeedback('⏳ GitHub 계정 및 기존 채점 데이터를 확인하고 있습니다...', false);
+
+      try {
+        const uRes = await fetch(`https://api.github.com/user?_=${Date.now()}`, {
+          cache: 'no-store',
+          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` }
+        });
+        if (!uRes.ok) {
+          showSetupFeedback(`❌ 토큰 인증에 실패했습니다 (${uRes.status}). 토큰을 다시 확인해 주세요.`, true);
+          return;
+        }
+        const userJson = await uRes.json();
+        const username = userJson.login || '';
+
+        // 기존 Gist 탐색 또는 현재 데이터 업로드
+        let gistId = await findExistingGradingGistId(token);
+        const existingRemote = gistId ? await fetchRemoteGistState(token, gistId) : null;
+
+        githubSession = { connected: true, token, gistId, username, repoPath };
+
+        if (existingRemote && (isEntireAppSample(appState) || (Number(existingRemote.updatedAt) || 0) > (Number(appState.updatedAt) || 0))) {
+          appState = normalizeState(existingRemote);
+        } else {
+          await pushToGithubNow(false);
+          gistId = githubSession.gistId;
+        }
+
+        // 비밀번호로 토큰+gistId를 AES-256-GCM 암호화
+        const vaultObj = await encryptVaultPayload(pw1, { token, gistId, username, repoPath });
+        activeVaultCipher = vaultObj;
+        document.getElementById('embeddedEncryptedVault').textContent = JSON.stringify(vaultObj);
+
+        // GitHub 저장소에 auth-vault.json 자동 커밋 시도
+        const repoCommitted = await commitEncryptedVaultToRepo(token, repoPath, vaultObj);
+
+        document.getElementById('lockScreenOverlay').classList.add('hidden');
+        renderAll();
+        updateSaveStatusUI('암호화 금고 연동됨');
+
+        if (repoCommitted) {
+          showToast(`🎉 연동 완료! 이제 크롬·엣지·다른 PC 어디서든 링크만 열고 비밀번호만 입력하면 됩니다!`, '🔒');
+        } else {
+          showToast('암호화 금고가 생성되었습니다! 상단 [📋 깃허브용 코드 복사]를 눌러 깃허브 index.html에 한 번 붙여넣어 주세요.', '📋');
+        }
+      } catch (err) {
+        showSetupFeedback(`❌ 연동 중 오류 발생: ${err.message || err}`, true);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔒 비밀번호 설정 및 모든 브라우저 영구 연동하기';
+      }
+    }
+
+    async function manualSyncNow() {
+      if (!githubSession.connected || !githubSession.token) return openVaultSetupModal();
+      if (githubPushTimer) {
+        clearTimeout(githubPushTimer);
+        githubPushTimer = null;
+        await pushToGithubNow(true);
+        return;
+      }
+      const remote = await fetchRemoteGistState(githubSession.token, githubSession.gistId);
+      if (remote && (Number(remote.updatedAt) || 0) > (Number(appState.updatedAt) || 0)) {
+        const keepCls = appState.activeClassId;
+        const keepTab = appState.activeTab;
+        appState = normalizeState(remote);
+        if (appState.classes.some(c => c.id === keepCls)) appState.activeClassId = keepCls;
+        appState.activeTab = keepTab;
+        renderAll();
+        showToast('다른 창에서 저장한 최신 데이터를 불러왔습니다!', '🔄');
+      } else {
+        await pushToGithubNow(true);
+      }
+      updateSaveStatusUI('최신 동기화됨');
+    }
+
+    // 다른 브라우저에서 수정 후 창을 다시 클릭했을 때 자동 최신화
+    window.addEventListener('focus', async () => {
+      if (!githubSession.connected || !githubSession.token || isGithubSaving || githubPushTimer) return;
+      const remote = await fetchRemoteGistState(githubSession.token, githubSession.gistId);
+      if (remote && (Number(remote.updatedAt) || 0) > (Number(appState.updatedAt) || 0)) {
+        const keepCls = appState.activeClassId;
+        const keepTab = appState.activeTab;
+        appState = normalizeState(remote);
+        if (appState.classes.some(c => c.id === keepCls)) appState.activeClassId = keepCls;
+        appState.activeTab = keepTab;
+        renderAll();
+        updateSaveStatusUI('자동 최신화됨');
+      }
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if (githubPushTimer || isGithubSaving) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
+
+    // =====================================================================
+    // 5. 평가계획서 점수 계산기 (항상 9점 또는 10~50점 짝수만 산출)
     // =====================================================================
     function calcP1MissionScore(st) {
-      if (st.missionManualScore !== null && st.missionManualScore !== undefined) {
-        return Number(st.missionManualScore);
-      }
-      const mode = appState.settings.p1ScoringMode || 'paper_plus_5';
+      if (st.missionManualScore !== null && st.missionManualScore !== undefined) return Number(st.missionManualScore);
       const m = st.missions || {};
-      let score = 6; // 기본 점수 6점 (프로그래밍 기본 4 + 자세 기본 2)
-      if (mode === 'paper_plus_5') {
-        const map4 = { complete: 4, partial: 2, none: 0 };
+      let score = 6;
+      const map4 = { complete: 4, partial: 2, none: 0 };
+      if ((appState.settings.p1ScoringMode || 'paper_plus_5') === 'paper_plus_5') {
         score += (map4[st.paperAnswer] ?? 4);
         ['m1', 'm2', 'm3', 'm4', 'm5'].forEach(k => { score += (map4[m[k]] ?? 0); });
       } else {
-        // 엔트리 파일 5개 미션만으로 30점 채점 (6 + 4 + 6 + 6 + 4 + 4 = 30, 모두 짝수!)
-        const map4 = { complete: 4, partial: 2, none: 0 };
         const map6 = { complete: 6, partial: 4, basic: 2, none: 0 };
-        score += (map4[m.m1] ?? 0);
-        score += (map6[m.m2] ?? 0);
-        score += (map6[m.m3] ?? 0);
-        score += (map4[m.m4] ?? 0);
-        score += (map4[m.m5] ?? 0);
+        score += (map4[m.m1] ?? 0) + (map6[m.m2] ?? 0) + (map6[m.m3] ?? 0) + (map4[m.m4] ?? 0) + (map4[m.m5] ?? 0);
       }
       return Math.max(6, Math.min(30, score));
     }
 
     function calcP1TaskStats(st, taskCount) {
       const list = Array.isArray(st.tasks) ? st.tasks.slice(0, taskCount) : [];
-      let earned = 0;
-      let comp = 0, incomp = 0, miss = 0;
+      let earned = 0, comp = 0, incomp = 0, miss = 0;
       list.forEach(v => {
         if (v === 'complete') { earned += 1; comp++; }
         else if (v === 'incomplete') { earned += 0.5; incomp++; }
-        else { miss++; }
+        else miss++;
       });
       const rate = taskCount > 0 ? Math.round((earned / taskCount) * 1000) / 10 : 100;
-      const cuts = appState.settings.taskCutoffs;
+      const c = appState.settings.taskCutoffs;
       let autoScore = 4;
-      if (rate >= cuts.c20) autoScore = 20;
-      else if (rate >= cuts.c16) autoScore = 16;
-      else if (rate >= cuts.c12) autoScore = 12;
-      else if (rate >= cuts.c8) autoScore = 8;
-      const finalScore = (st.taskManualScore !== null && st.taskManualScore !== undefined)
-        ? Number(st.taskManualScore)
-        : autoScore;
+      if (rate >= c.c20) autoScore = 20;
+      else if (rate >= c.c16) autoScore = 16;
+      else if (rate >= c.c12) autoScore = 12;
+      else if (rate >= c.c8) autoScore = 8;
+      const finalScore = (st.taskManualScore !== null && st.taskManualScore !== undefined) ? Number(st.taskManualScore) : autoScore;
       return { comp, incomp, miss, rate, autoScore, finalScore };
     }
 
     function calcProject1Total(st, taskCount) {
-      if (st.p1Penalty9) return 9;
-      return calcP1MissionScore(st) + calcP1TaskStats(st, taskCount).finalScore;
+      return st.p1Penalty9 ? 9 : (calcP1MissionScore(st) + calcP1TaskStats(st, taskCount).finalScore);
     }
 
     function calcP2DebateScore(st) {
-      if (st.debateManualScore !== null && st.debateManualScore !== undefined) {
-        return Number(st.debateManualScore);
-      }
       const dp = st.debateParts || { outline: 10, live: 10, jury: 10 };
-      const sum = (Number(dp.outline) || 2) + (Number(dp.live) || 2) + (Number(dp.jury) || 2);
-      return Math.max(6, Math.min(30, sum));
+      return Math.max(6, Math.min(30, (Number(dp.outline) || 2) + (Number(dp.live) || 2) + (Number(dp.jury) || 2)));
     }
 
     function calcP2ExamStats(st) {
@@ -683,831 +1093,136 @@
       const e2 = has2 ? Math.max(0, Math.min(max2, Number(st.exam2) || 0)) : 0;
       const totalCorrect = e1 + e2;
       const totalMax = max1 + max2;
+      let pct = 0, autoScore = 4;
 
-      let pct = 0;
-      let autoScore = 4;
-      if (!has1 && !has2) {
-        autoScore = 4;
-        pct = 0;
-      } else if (appState.settings.examConversionMode === 'equal_ratio') {
-        const r1 = (e1 / max1) * 100;
-        const r2 = (e2 / max2) * 100;
-        pct = Math.round(((r1 + r2) / 2) * 10) / 10;
-        if (pct >= 85) autoScore = 20;
-        else if (pct >= 70) autoScore = 16;
-        else if (pct >= 50) autoScore = 12;
-        else if (pct >= 25) autoScore = 8;
-        else autoScore = 4;
-      } else {
-        pct = Math.round((totalCorrect / totalMax) * 1000) / 10;
-        const c = appState.settings.examCountCutoffs;
-        if (totalCorrect >= c.c20) autoScore = 20;
-        else if (totalCorrect >= c.c16) autoScore = 16;
-        else if (totalCorrect >= c.c12) autoScore = 12;
-        else if (totalCorrect >= c.c8) autoScore = 8;
-        else autoScore = 4;
+      if (has1 || has2) {
+        if (appState.settings.examConversionMode === 'equal_ratio') {
+          pct = Math.round((((e1 / max1) * 100 + (e2 / max2) * 100) / 2) * 10) / 10;
+          autoScore = pct >= 85 ? 20 : pct >= 70 ? 16 : pct >= 50 ? 12 : pct >= 25 ? 8 : 4;
+        } else {
+          pct = Math.round((totalCorrect / totalMax) * 1000) / 10;
+          const c = appState.settings.examCountCutoffs;
+          autoScore = totalCorrect >= c.c20 ? 20 : totalCorrect >= c.c16 ? 16 : totalCorrect >= c.c12 ? 12 : totalCorrect >= c.c8 ? 8 : 4;
+        }
       }
-
-      const finalScore = (st.examManualScore !== null && st.examManualScore !== undefined)
-        ? Number(st.examManualScore)
-        : autoScore;
+      const finalScore = (st.examManualScore !== null && st.examManualScore !== undefined) ? Number(st.examManualScore) : autoScore;
       return { has1, has2, e1, e2, max1, max2, totalCorrect, totalMax, pct, autoScore, finalScore };
     }
 
     function calcProject2Total(st) {
-      if (st.p2Penalty9) return 9;
-      return calcP2DebateScore(st) + calcP2ExamStats(st).finalScore;
+      return st.p2Penalty9 ? 9 : (calcP2DebateScore(st) + calcP2ExamStats(st).finalScore);
     }
 
-    function isValidPlanScore(score) {
-      if (score === 9) return true;
-      return Number.isInteger(score) && score >= 10 && score <= 50 && score % 2 === 0;
-    }
-
-    // =====================================================================
-    // 4. 저장소(localStorage + IndexedDB + URL 해시 + GitHub Gist) 엔진
-    // =====================================================================
-    function openIDB() {
-      return new Promise((resolve) => {
-        if (!window.indexedDB) return resolve(null);
-        try {
-          const req = window.indexedDB.open(IDB_NAME, 1);
-          req.onupgradeneeded = () => {
-            const db = req.result;
-            if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
-          };
-          req.onsuccess = () => resolve(req.result);
-          req.onerror = () => resolve(null);
-        } catch (e) { resolve(null); }
-      });
-    }
-
-    async function writeIDB(key, val) {
-      const db = await openIDB();
-      if (!db) return;
-      try {
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        tx.objectStore(IDB_STORE).put(val, key);
-      } catch (e) {}
-    }
-
-    async function readIDB(key) {
-      const db = await openIDB();
-      if (!db) return null;
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(IDB_STORE, 'readonly');
-          const req = tx.objectStore(IDB_STORE).get(key);
-          req.onsuccess = () => resolve(req.result ?? null);
-          req.onerror = () => resolve(null);
-        } catch (e) { resolve(null); }
-      });
-    }
-
-    function uint8ToBase64Url(u8) {
-      let bin = '';
-      for (let i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
-      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    }
-
-    function base64UrlToUint8(b64url) {
-      let b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
-      while (b64.length % 4) b64 += '=';
-      const bin = atob(b64);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    }
-
-    function encodeStateToHash() {
-      if (!window.pako || !appState) return '';
-      try {
-        const compressed = window.pako.deflate(JSON.stringify(appState));
-        if (compressed.length > 90000) return '';
-        return '#s=' + uint8ToBase64Url(compressed);
-      } catch (e) { return ''; }
-    }
-
-    function decodeStateFromHash() {
-      const h = window.location.hash || '';
-      const m = h.match(/(?:^#|&)s=([A-Za-z0-9\-_]+)/);
-      if (!m || !window.pako) return null;
-      try {
-        const inflated = window.pako.inflate(base64UrlToUint8(m[1]), { to: 'string' });
-        return tryParseJson(inflated);
-      } catch (e) { return null; }
-    }
-
-    function scheduleHashUpdate() {
-      if (urlHashTimer) clearTimeout(urlHashTimer);
-      urlHashTimer = setTimeout(() => {
-        const h = encodeStateToHash();
-        if (h) {
-          try { window.history.replaceState(null, '', window.location.pathname + window.location.search + h); } catch (e) {}
-        }
-      }, 450);
-    }
-
-    function tryParseJson(str) {
-      if (!str || typeof str !== 'string') return null;
-      try {
-        const obj = JSON.parse(str);
-        if (obj && Array.isArray(obj.classes)) return obj;
-      } catch (e) {}
-      return null;
-    }
-
-    function persistGithubConfig() {
-      try { window.localStorage.setItem(SYNC_CFG_KEY, JSON.stringify(githubSyncConfig)); } catch (e) {}
-      writeIDB(SYNC_CFG_KEY, githubSyncConfig);
-    }
-
-    function loadGithubConfigSync() {
-      try {
-        const raw = window.localStorage.getItem(SYNC_CFG_KEY);
-        if (raw) {
-          const p = JSON.parse(raw);
-          if (p && typeof p === 'object') githubSyncConfig = Object.assign({}, githubSyncConfig, p);
-        }
-      } catch (e) {}
-    }
-
-    function consumeOneClickConnectHash() {
-      const h = window.location.hash || '';
-      const m = h.match(/(?:^#|&)connect=([A-Za-z0-9\-_]+)/);
-      if (!m) return false;
-      try {
-        const jsonStr = new TextDecoder('utf-8').decode(base64UrlToUint8(m[1]));
-        const cfg = JSON.parse(jsonStr);
-        if (cfg && cfg.token) {
-          githubSyncConfig = Object.assign({}, githubSyncConfig, cfg, { enabled: true });
-          persistGithubConfig();
-          window.history.replaceState(null, '', window.location.pathname + window.location.search);
-          return true;
-        }
-      } catch (e) {}
-      return false;
-    }
-
-    function saveState() {
-      if (!appState) return;
-      appState.updatedAt = Date.now();
-      const serialized = JSON.stringify(appState);
-      try { window.localStorage.setItem(STORAGE_KEY, serialized); } catch (e) {}
-      try { window.name = 'SHINHYUN_V5:' + serialized; } catch (e) {}
-      writeIDB(STORAGE_KEY, serialized);
-      scheduleHashUpdate();
-
-      if (liveChannel) {
-        try { liveChannel.postMessage({ sender: CLIENT_SESSION_ID, serialized }); } catch (e) {}
-      }
-
-      if (githubSyncConfig.enabled && githubSyncConfig.token) {
-        scheduleGithubPush();
-      }
-      updateSaveStatusUI();
-    }
-
-    function saveViewSelectionOnly() {
-      if (!appState) return;
-      const serialized = JSON.stringify(appState);
-      try { window.localStorage.setItem(STORAGE_KEY, serialized); } catch (e) {}
-      writeIDB(STORAGE_KEY, serialized);
-    }
-
-    function updateSaveStatusUI(customMsg = '') {
-      const badge = document.getElementById('saveStatusBadge');
-      const syncBtn = document.getElementById('manualSyncNowBtn');
-      const pill = document.getElementById('cloudModalStatusPill');
-      const quickBox = document.getElementById('ghConnectedQuickLinkBox');
-      const userLbl = document.getElementById('ghConnectedUserLabel');
-
-      const now = new Date();
-      const tStr = [now.getHours(), now.getMinutes(), now.getSeconds()].map(n => String(n).padStart(2, '0')).join(':');
-      const ghOk = Boolean(githubSyncConfig.enabled && githubSyncConfig.token);
-
-      if (syncBtn) syncBtn.classList.toggle('hidden', !ghOk);
-      if (quickBox) {
-        quickBox.classList.toggle('hidden', !ghOk);
-        if (ghOk && userLbl) userLbl.textContent = githubSyncConfig.username ? `@${githubSyncConfig.username}` : '비공개 Gist 연결됨';
-      }
-
-      if (ghOk) {
-        const uTag = githubSyncConfig.username ? `@${githubSyncConfig.username} · ` : '';
-        const txt = customMsg ? `🟢 ${customMsg} (${tStr})` : `🟢 깃허브 실시간 연동됨 (${uTag}${tStr})`;
-        if (badge) {
-          badge.className = 'px-2.5 py-1 rounded-full bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 text-xs font-extrabold transition cursor-pointer';
-          badge.textContent = txt;
-        }
-        if (pill) {
-          pill.className = 'px-3.5 py-2 rounded-2xl bg-emerald-100 text-emerald-900 text-xs font-extrabold';
-          pill.textContent = txt;
-        }
-      } else {
-        const txt = `🟠 이 창에만 임시 저장됨 (${tStr}) — 다른 창·PC 연동은 [☁️ 깃허브 실시간 연동 설정] 클릭`;
-        if (badge) {
-          badge.className = 'px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-extrabold transition cursor-pointer';
-          badge.textContent = txt;
-        }
-        if (pill) {
-          pill.className = 'px-3.5 py-2 rounded-2xl bg-amber-100 text-amber-900 text-xs font-extrabold';
-          pill.textContent = '🟠 아직 이 브라우저에 깃허브 토큰이 연결되지 않았습니다';
-        }
-      }
-    }
-
-    function applyIncomingState(candidate, label = '깃허브', unconditional = false) {
-      if (!candidate || !Array.isArray(candidate.classes)) return false;
-      if (!unconditional) {
-        const incSample = isEntireAppUntouchedSample(candidate);
-        const locSample = isEntireAppUntouchedSample(appState);
-        if (incSample && !locSample) return false;
-        const incT = Number(candidate.updatedAt) || 0;
-        const locT = Number(appState?.updatedAt) || 0;
-        if (!(locSample && !incSample) && !(incT > 0 && incT > locT)) return false;
-      }
-      const keepCls = appState?.activeClassId;
-      const keepTab = appState?.activeTab;
-      appState = normalizeParsedState(candidate);
-      if (keepCls && appState.classes.some(c => c.id === keepCls)) appState.activeClassId = keepCls;
-      if (keepTab && STEP_TABS.some(t => t.id === keepTab)) appState.activeTab = keepTab;
-
-      const serialized = JSON.stringify(appState);
-      try { window.localStorage.setItem(STORAGE_KEY, serialized); } catch (e) {}
-      writeIDB(STORAGE_KEY, serialized);
-      scheduleHashUpdate();
-      renderAll();
-      updateSaveStatusUI(`${label} 동기화됨`);
-      return true;
-    }
-
-    function loadInitialStateSync() {
-      loadGithubConfigSync();
-      const viaLink = consumeOneClickConnectHash();
-      const list = [];
-      try {
-        const ls = tryParseJson(window.localStorage.getItem(STORAGE_KEY));
-        if (ls) list.push(ls);
-      } catch (e) {}
-      const emb = tryParseJson(document.getElementById('embeddedInitialData')?.textContent);
-      if (emb) list.push(emb);
-      try {
-        if (typeof window.name === 'string' && window.name.startsWith('SHINHYUN_V5:')) {
-          const wn = tryParseJson(window.name.slice('SHINHYUN_V5:'.length));
-          if (wn) list.push(wn);
-        }
-      } catch (e) {}
-
-      if (list.length > 0) {
-        list.sort((a, b) => {
-          const ar = isEntireAppUntouchedSample(a) ? 0 : 1;
-          const br = isEntireAppUntouchedSample(b) ? 0 : 1;
-          if (ar !== br) return br - ar;
-          return (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
-        });
-        appState = normalizeParsedState(list[0]);
-      } else {
-        appState = createDefaultState();
-      }
-      updateSaveStatusUI();
-      if (viaLink) {
-        setTimeout(() => showToast('1클릭 연동 링크로 깃허브 자동 저장이 연결되었습니다!', '🔑'), 250);
-      }
-    }
-
-    async function hydrateAsyncStorages() {
-      // pako 로드 대기 후 해시 복원
-      if (window.location.hash && window.location.hash.includes('s=')) {
-        for (let i = 0; i < 15 && !window.pako; i++) await new Promise(r => setTimeout(r, 100));
-        const hObj = decodeStateFromHash();
-        if (hObj) {
-          if (!hObj.updatedAt) hObj.updatedAt = 1;
-          applyIncomingState(hObj, '데이터 링크', false);
-        }
-      }
-
-      const idbRaw = await readIDB(STORAGE_KEY);
-      const idbObj = tryParseJson(idbRaw);
-      if (idbObj) applyIncomingState(idbObj, '브라우저 저장소', false);
-
-      if (!githubSyncConfig.token) {
-        const savedCfg = await readIDB(SYNC_CFG_KEY);
-        if (savedCfg && savedCfg.token) {
-          githubSyncConfig = Object.assign({}, githubSyncConfig, savedCfg);
-          persistGithubConfig();
-        }
-      }
-
-      if (githubSyncConfig.enabled && githubSyncConfig.token) {
-        if (!githubSyncConfig.gistId) {
-          const found = await findExistingGradingGistId(githubSyncConfig.token);
-          if (found) {
-            githubSyncConfig.gistId = found;
-            persistGithubConfig();
-          }
-        }
-        await pullFromGithubNow(false);
-      }
-      updateSaveStatusUI();
+    function isValidPlanScore(n) {
+      return n === 9 || (Number.isInteger(n) && n >= 10 && n <= 50 && n % 2 === 0);
     }
 
     // =====================================================================
-    // 5. GitHub Gist API 실시간 동기화
-    // =====================================================================
-    async function findExistingGradingGistId(token) {
-      try {
-        const res = await fetch(`https://api.github.com/gists?per_page=100&_=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` }
-        });
-        if (!res.ok) return '';
-        const arr = await res.json();
-        if (!Array.isArray(arr)) return '';
-        const matched = arr.filter(g => g?.files?.['grading-data.json']);
-        if (!matched.length) return '';
-        matched.sort((a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0));
-        return matched[0].id || '';
-      } catch (e) { return ''; }
-    }
-
-    async function fetchRemoteGistState() {
-      if (!githubSyncConfig.gistId || !githubSyncConfig.token) return null;
-      try {
-        const res = await fetch(`https://api.github.com/gists/${encodeURIComponent(githubSyncConfig.gistId)}?_=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${githubSyncConfig.token}` }
-        });
-        if (!res.ok) return null;
-        const data = await res.json();
-        const f = data.files?.['grading-data.json'];
-        if (!f) return null;
-        if (f.truncated && f.raw_url) {
-          const r2 = await fetch(f.raw_url, { cache: 'no-store' });
-          return r2.ok ? tryParseJson(await r2.text()) : null;
-        }
-        return tryParseJson(f.content);
-      } catch (e) { return null; }
-    }
-
-    function scheduleGithubPush() {
-      if (!githubSyncConfig.enabled || !githubSyncConfig.token) return;
-      if (githubPushTimer) clearTimeout(githubPushTimer);
-      githubPushTimer = setTimeout(() => {
-        githubPushTimer = null;
-        pushToGithubNow(false);
-      }, 450);
-    }
-
-    async function pushToGithubNow(showFeedback = false) {
-      if (!githubSyncConfig.enabled || !githubSyncConfig.token) return false;
-      if (isGithubSaving) { pendingGithubPush = true; return true; }
-      isGithubSaving = true;
-      try {
-        if (!appState.updatedAt) appState.updatedAt = Date.now();
-        const isNew = !githubSyncConfig.gistId;
-        const url = isNew
-          ? 'https://api.github.com/gists'
-          : `https://api.github.com/gists/${encodeURIComponent(githubSyncConfig.gistId)}`;
-        const res = await fetch(url, {
-          method: isNew ? 'POST' : 'PATCH',
-          cache: 'no-store',
-          headers: {
-            'Accept': 'application/vnd.github+json',
-            'Authorization': `Bearer ${githubSyncConfig.token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            description: '1학년 정보 수행평가 통합 채점 데이터 (자동 동기화)',
-            public: false,
-            files: { 'grading-data.json': { content: JSON.stringify(appState, null, 2) } }
-          })
-        });
-        if (!res.ok) {
-          if (res.status === 404 && !isNew) {
-            githubSyncConfig.gistId = '';
-            isGithubSaving = false;
-            return await pushToGithubNow(showFeedback);
-          }
-          throw new Error(`깃허브 저장 실패 (HTTP ${res.status})`);
-        }
-        const data = await res.json();
-        if (data.id && data.id !== githubSyncConfig.gistId) {
-          githubSyncConfig.gistId = data.id;
-          persistGithubConfig();
-        }
-        updateSaveStatusUI('깃허브 실시간 저장됨');
-        if (showFeedback) showToast('깃허브 비공개 저장소에 안전하게 저장했습니다!', '☁️');
-        return true;
-      } catch (err) {
-        showGhFeedback(`❌ ${err.message || '깃허브 저장 실패'}`, true);
-        return false;
-      } finally {
-        isGithubSaving = false;
-        if (pendingGithubPush) {
-          pendingGithubPush = false;
-          scheduleGithubPush();
-        }
-      }
-    }
-
-    async function pullFromGithubNow(forceUnconditional = false) {
-      const remote = await fetchRemoteGistState();
-      if (!remote) return false;
-      return applyIncomingState(remote, '깃허브', forceUnconditional);
-    }
-
-    function showGhFeedback(msg, isErr = false) {
-      const box = document.getElementById('ghConnectFeedbackBox');
-      if (!box) return;
-      if (!msg) { box.classList.add('hidden'); box.textContent = ''; return; }
-      box.className = isErr
-        ? 'rounded-2xl p-3.5 text-xs font-extrabold leading-relaxed border bg-rose-50 border-rose-300 text-rose-800'
-        : 'rounded-2xl p-3.5 text-xs font-extrabold leading-relaxed border bg-emerald-50 border-emerald-300 text-emerald-900';
-      box.textContent = msg;
-      box.classList.remove('hidden');
-    }
-
-    function openCloudGithubModal() {
-      document.getElementById('ghTokenInput').value = githubSyncConfig.token || '';
-      document.getElementById('ghGistIdInput').value = githubSyncConfig.gistId || '';
-      showGhFeedback('');
-      updateSaveStatusUI();
-      document.getElementById('cloudGithubModal').classList.remove('hidden');
-    }
-
-    async function saveAndConnectGithubSync() {
-      const token = (document.getElementById('ghTokenInput').value || '').replace(/\s+/g, '');
-      if (!token) {
-        showGhFeedback('⚠️ 1단계에서 발급받은 ghp_... 토큰을 붙여넣어 주세요.', true);
-        return;
-      }
-      showGhFeedback('⏳ GitHub 계정 및 기존 채점 데이터를 확인하고 있습니다...', false);
-      let login = '';
-      try {
-        const uRes = await fetch(`https://api.github.com/user?_=${Date.now()}`, {
-          cache: 'no-store',
-          headers: { 'Accept': 'application/vnd.github+json', 'Authorization': `Bearer ${token}` }
-        });
-        if (!uRes.ok) {
-          showGhFeedback(`❌ 토큰 인증 실패 (${uRes.status}). 토큰이 정확한지 확인해 주세요.`, true);
-          return;
-        }
-        const scopes = (uRes.headers.get('X-OAuth-Scopes') || '').toLowerCase();
-        if (uRes.headers.get('X-OAuth-Scopes') !== null && !scopes.includes('gist')) {
-          showGhFeedback('❌ 토큰에 [gist] 권한이 빠져 있습니다. 위 [🔑 토큰 1클릭 발급 페이지 열기] 버튼으로 다시 발급해 주세요.', true);
-          return;
-        }
-        const uData = await uRes.json();
-        login = uData.login || '';
-      } catch (e) {
-        showGhFeedback('❌ GitHub 서버 연결에 실패했습니다. 인터넷 연결을 확인해 주세요.', true);
-        return;
-      }
-
-      githubSyncConfig.token = token;
-      githubSyncConfig.username = login;
-      githubSyncConfig.gistId = (document.getElementById('ghGistIdInput').value || '').trim();
-
-      if (!githubSyncConfig.gistId) {
-        const existing = await findExistingGradingGistId(token);
-        if (existing) {
-          githubSyncConfig.gistId = existing;
-          document.getElementById('ghGistIdInput').value = existing;
-        }
-      }
-
-      githubSyncConfig.enabled = true;
-      persistGithubConfig();
-
-      const remote = await fetchRemoteGistState();
-      if (remote) {
-        const locSample = isEntireAppUntouchedSample(appState);
-        const remSample = isEntireAppUntouchedSample(remote);
-        const remT = Number(remote.updatedAt) || 0;
-        const locT = Number(appState.updatedAt) || 0;
-        if ((locSample && !remSample) || (!remSample && remT >= locT)) {
-          applyIncomingState(remote, '깃허브', true);
-          showGhFeedback(`🎉 [@${login}] 계정에 저장되어 있던 최신 채점 데이터를 불러오고 실시간 자동 저장을 켰습니다!`, false);
-          showToast('깃허브 기존 데이터를 불러오고 실시간 연동을 완료했습니다!', '🎉');
-        } else {
-          await pushToGithubNow(true);
-          showGhFeedback(`✅ [@${login}] 계정 연동 완료! 현재 화면의 채점 데이터를 깃허브에 저장했습니다.`, false);
-        }
-      } else {
-        const ok = await pushToGithubNow(true);
-        if (ok) {
-          document.getElementById('ghGistIdInput').value = githubSyncConfig.gistId;
-          showGhFeedback(`🎉 [@${login}] 계정에 비공개 채점 저장소를 새로 만들고 실시간 연동을 시작했습니다!`, false);
-        }
-      }
-      updateSaveStatusUI();
-    }
-
-    function disconnectGithubSync() {
-      githubSyncConfig.enabled = false;
-      githubSyncConfig.token = '';
-      githubSyncConfig.username = '';
-      document.getElementById('ghTokenInput').value = '';
-      persistGithubConfig();
-      updateSaveStatusUI();
-      showGhFeedback('깃허브 자동 저장 연결을 해제했습니다.', false);
-    }
-
-    async function forcePullFromGithub() {
-      const t = (document.getElementById('ghTokenInput').value || '').replace(/\s+/g, '') || githubSyncConfig.token;
-      if (!t) { showGhFeedback('먼저 GitHub 토큰을 입력해 주세요.', true); return; }
-      githubSyncConfig.token = t;
-      if (!githubSyncConfig.gistId) githubSyncConfig.gistId = await findExistingGradingGistId(t);
-      const remote = await fetchRemoteGistState();
-      if (!remote) { showGhFeedback('저장된 채점 데이터를 찾지 못했습니다.', true); return; }
-      githubSyncConfig.enabled = true;
-      persistGithubConfig();
-      applyIncomingState(remote, '깃허브 강제 복원', true);
-      showGhFeedback('✅ 깃허브 저장본을 현재 화면으로 불러왔습니다!', false);
-    }
-
-    async function forcePushToGithub() {
-      const t = (document.getElementById('ghTokenInput').value || '').replace(/\s+/g, '') || githubSyncConfig.token;
-      if (!t) { showGhFeedback('먼저 GitHub 토큰을 입력해 주세요.', true); return; }
-      githubSyncConfig.token = t;
-      githubSyncConfig.enabled = true;
-      appState.updatedAt = Date.now();
-      persistGithubConfig();
-      const ok = await pushToGithubNow(true);
-      if (ok) {
-        document.getElementById('ghGistIdInput').value = githubSyncConfig.gistId;
-        showGhFeedback('✅ 현재 화면의 명단과 점수로 깃허브 저장본을 덮어썼습니다!', false);
-      }
-    }
-
-    async function manualSyncNow() {
-      if (!githubSyncConfig.enabled || !githubSyncConfig.token) { openCloudGithubModal(); return; }
-      if (githubPushTimer) {
-        clearTimeout(githubPushTimer);
-        githubPushTimer = null;
-        await pushToGithubNow(true);
-        return;
-      }
-      const pulled = await pullFromGithubNow(false);
-      showToast(pulled ? '깃허브 최신 변경 사항을 반영했습니다!' : '이미 최신 데이터와 일치합니다!', '🔄');
-      updateSaveStatusUI('최신 동기화 확인됨');
-    }
-
-    function copyOneClickAutoConnectUrl() {
-      if (!githubSyncConfig.enabled || !githubSyncConfig.token) {
-        showToast('먼저 깃허브 자동 저장 연결을 완료해 주세요.', '⚠️');
-        return;
-      }
-      const base = window.location.hostname.endsWith('.github.io')
-        ? (window.location.origin + window.location.pathname)
-        : (githubSyncConfig.username
-            ? `https://${githubSyncConfig.username}.github.io/cowjacowja/`
-            : (window.location.href.split('#')[0]));
-      const payload = {
-        token: githubSyncConfig.token,
-        gistId: githubSyncConfig.gistId,
-        username: githubSyncConfig.username
-      };
-      const enc = uint8ToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
-      copyToClipboard(`${base}#connect=${enc}`);
-      showToast('1클릭 자동연동 링크를 복사했습니다! 다른 브라우저(크롬↔엣지)나 다른 PC 주소창에 붙여넣어 여세요.', '🔑');
-    }
-
-    // =====================================================================
-    // 6. 깨끗한 깃허브 배포용 HTML 생성 (미리보기 외부 주입 코드 100% 차단)
-    // =====================================================================
-    function buildCleanStandaloneHtml() {
-      const clone = document.documentElement.cloneNode(true);
-      // data-app-own="1" 이 없는 외부 주입 script/style 태그 전부 제거
-      clone.querySelectorAll('script, style').forEach(el => {
-        if (el.getAttribute('data-app-own') !== '1') el.remove();
-      });
-      // body 직계 텍스트 노드(외부 postMessage 잔여 텍스트 등) 제거
-      const cloneBody = clone.querySelector('body');
-      if (cloneBody) {
-        Array.from(cloneBody.childNodes).forEach(node => {
-          if (node.nodeType === Node.TEXT_NODE && node.textContent.trim().length > 0) {
-            node.textContent = '';
-          }
-        });
-      }
-      // 동적 컨테이너 및 민감 입력란 초기화
-      ['classTabList', 'stepTabBar', 'activeTabContainer', 'classRosterEditTbody', 'classManageList', 'reportModalBody'].forEach(id => {
-        const el = clone.querySelector('#' + id);
-        if (el) el.innerHTML = '';
-      });
-      ['rosterAutoModal', 'classRosterEditModal', 'classManageModal', 'settingsModal', 'reportModal', 'cloudGithubModal', 'toastBox', 'ghConnectFeedbackBox', 'ghConnectedQuickLinkBox', 'manualSyncNowBtn'].forEach(id => {
-        const el = clone.querySelector('#' + id);
-        if (el) el.classList.add('hidden');
-      });
-      ['ghTokenInput', 'ghGistIdInput', 'studentSearchInput', 'autoRosterTextarea'].forEach(id => {
-        const el = clone.querySelector('#' + id);
-        if (el) { el.value = ''; el.setAttribute('value', ''); el.textContent = ''; }
-      });
-      const dataSlot = clone.querySelector('#embeddedInitialData');
-      if (dataSlot) dataSlot.textContent = 'null';
-      const badge = clone.querySelector('#saveStatusBadge');
-      if (badge) badge.textContent = '🟠 저장 상태 확인 중...';
-
-      return '<!DOCTYPE html>\n' + clone.outerHTML;
-    }
-
-    function copyCleanHtmlForGithub() {
-      const html = buildCleanStandaloneHtml();
-      copyToClipboard(html);
-      showToast('깨끗한 index.html 전체 코드를 복사했습니다! 깃허브 index.html 편집(✏️) 창에서 전체 선택(Ctrl+A) 후 붙여넣으세요.', '📋');
-    }
-
-    function downloadIndexHtmlForGithub() {
-      const html = buildCleanStandaloneHtml();
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'index.html';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('깃허브 업로드용 깨끗한 index.html 파일을 저장했습니다!', '📥');
-    }
-
-    function copyShareableDataUrl() {
-      const h = encodeStateToHash();
-      if (!h) {
-        showToast('데이터 용량이 커서 백업(.json) 또는 깃허브 실시간 연동을 이용해 주세요.', '⚠️');
-        return;
-      }
-      const full = window.location.href.split('#')[0] + h;
-      copyToClipboard(full);
-      showToast('현재 입력된 명단과 점수가 담긴 링크를 복사했습니다!', '🔗');
-    }
-
-    // =====================================================================
-    // 7. 실제 엔트리(.ent tar.gz / .zip) 파일 압축 해제 및 A·B·C형 정밀 채점기
+    // 6. 엔트리(.ent tar.gz / .zip) 압축 해제 및 A·B·C형 AST 자동 채점 엔진
     // =====================================================================
     function parseTarForProjectJson(tarBytes) {
       let pos = 0;
       const dec = new TextDecoder('utf-8');
       while (pos + 512 <= tarBytes.length) {
-        const header = tarBytes.subarray(pos, pos + 512);
-        let allZero = true;
-        for (let i = 0; i < 512; i++) { if (header[i] !== 0) { allZero = false; break; } }
-        if (allZero) break;
-
-        let nameEnd = 0;
-        while (nameEnd < 100 && header[nameEnd] !== 0) nameEnd++;
-        const name = dec.decode(header.subarray(0, nameEnd)).trim();
-
-        let sizeEnd = 124;
-        while (sizeEnd < 136 && header[sizeEnd] !== 0) sizeEnd++;
-        const sizeStr = dec.decode(header.subarray(124, sizeEnd)).trim();
-        const size = parseInt(sizeStr, 8) || 0;
-
+        const hdr = tarBytes.subarray(pos, pos + 512);
+        let zero = true;
+        for (let i = 0; i < 512; i++) { if (hdr[i] !== 0) { zero = false; break; } }
+        if (zero) break;
+        let ne = 0; while (ne < 100 && hdr[ne] !== 0) ne++;
+        const name = dec.decode(hdr.subarray(0, ne)).trim();
+        let se = 124; while (se < 136 && hdr[se] !== 0) se++;
+        const size = parseInt(dec.decode(hdr.subarray(124, se)).trim(), 8) || 0;
         pos += 512;
         if (name.endsWith('project.json') && size > 0 && pos + size <= tarBytes.length) {
-          const jsonText = dec.decode(tarBytes.subarray(pos, pos + size));
-          return JSON.parse(jsonText);
+          return JSON.parse(dec.decode(tarBytes.subarray(pos, pos + size)));
         }
         pos += Math.ceil(size / 512) * 512;
       }
       return null;
     }
 
-    async function extractProjectJsonFromEntBytes(uint8, fileName = '') {
-      // 1) GZIP (0x1f 0x8b) -> TAR
-      if (uint8.length > 4 && uint8[0] === 0x1f && uint8[1] === 0x8b) {
-        let tarBytes = null;
-        if (window.pako) {
-          tarBytes = window.pako.ungzip(uint8);
-        } else if (typeof DecompressionStream !== 'undefined') {
-          const ds = new DecompressionStream('gzip');
-          const stream = new Blob([uint8]).stream().pipeThrough(ds);
-          tarBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    async function extractProjectJsonFromEntBytes(u8, fileName = '') {
+      if (u8.length > 4 && u8[0] === 0x1f && u8[1] === 0x8b) {
+        let tar = null;
+        if (window.pako) tar = window.pako.ungzip(u8);
+        else if (typeof DecompressionStream !== 'undefined') {
+          const stream = new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'));
+          tar = new Uint8Array(await new Response(stream).arrayBuffer());
         }
-        if (tarBytes) {
-          const proj = parseTarForProjectJson(tarBytes);
-          if (proj) return proj;
+        if (tar) {
+          const p = parseTarForProjectJson(tar);
+          if (p) return p;
         }
       }
-      // 2) ZIP 형식(.ent 변형) 폴백
-      if (window.JSZip && uint8.length > 4 && uint8[0] === 0x50 && uint8[1] === 0x4b) {
-        const z = await window.JSZip.loadAsync(uint8);
+      if (window.JSZip && u8.length > 4 && u8[0] === 0x50 && u8[1] === 0x4b) {
+        const z = await window.JSZip.loadAsync(u8);
         for (const k of Object.keys(z.files)) {
-          if (k.endsWith('project.json')) {
-            return JSON.parse(await z.files[k].async('string'));
-          }
+          if (k.endsWith('project.json')) return JSON.parse(await z.files[k].async('string'));
         }
       }
-      throw new Error(`${fileName || '엔트리 파일'} 내부에서 project.json을 읽을 수 없습니다.`);
+      throw new Error(`${fileName}에서 엔트리 설계 데이터(project.json)를 찾지 못했습니다.`);
     }
 
-    function normKey(s) {
-      return String(s || '').replace(/\s+/g, '').toLowerCase();
-    }
-
-    // 엔트리 블록 트리 재귀 순회 헬퍼
-    function walkBlockNode(node, visitor) {
+    function walkBlockNode(node, fn) {
       if (!node) return;
-      if (Array.isArray(node)) {
-        node.forEach(item => walkBlockNode(item, visitor));
-        return;
-      }
+      if (Array.isArray(node)) { node.forEach(x => walkBlockNode(x, fn)); return; }
       if (typeof node === 'object') {
-        if (node.type) visitor(node);
-        if (Array.isArray(node.params)) node.params.forEach(p => walkBlockNode(p, visitor));
-        if (Array.isArray(node.statements)) node.statements.forEach(st => walkBlockNode(st, visitor));
+        if (node.type) fn(node);
+        if (Array.isArray(node.params)) node.params.forEach(p => walkBlockNode(p, fn));
+        if (Array.isArray(node.statements)) node.statements.forEach(s => walkBlockNode(s, fn));
       }
     }
 
     function parseScriptJson(raw) {
       if (!raw) return [];
       if (Array.isArray(raw)) return raw;
-      if (typeof raw === 'string') {
-        try { return JSON.parse(raw); } catch (e) { return []; }
-      }
+      if (typeof raw === 'string') { try { return JSON.parse(raw); } catch (e) { return []; } }
       return [];
     }
+
+    function normKey(s) { return String(s || '').replace(/\s+/g, '').toLowerCase(); }
 
     function analyzeEntryProject(project, fileName = '') {
       const varsById = {};
       const varNames = new Set();
-      const listIds = new Set();
       const listNames = new Set();
-
       (project.variables || []).forEach(v => {
         const nk = normKey(v.name);
-        varsById[v.id] = { name: v.name, norm: nk, type: v.variableType, value: v.value };
-        if (v.variableType === 'list') {
-          listIds.add(v.id);
-          listNames.add(nk);
-        } else if (v.variableType === 'variable') {
-          varNames.add(nk);
-        }
+        varsById[v.id] = { name: v.name, norm: nk, type: v.variableType };
+        if (v.variableType === 'list') listNames.add(nk);
+        else if (v.variableType === 'variable') varNames.add(nk);
       });
       (project.lists || []).forEach(l => {
         const nk = normKey(l.name);
         varsById[l.id] = { name: l.name, norm: nk, type: 'list' };
-        listIds.add(l.id);
         listNames.add(nk);
       });
 
-      const objNames = (project.objects || []).map(o => o.name || '');
-
-      // A / B / C 유형 자동 판별
       let examType = 'A';
-      if (varNames.has('도서산간') || varNames.has('무게') || listNames.has('접수내역') || /신현택배|^c\b/i.test(fileName)) {
-        examType = 'C';
-      } else if (varNames.has('평일') || varNames.has('인원') || listNames.has('입장내역') || /신현랜드|^b\b/i.test(fileName)) {
-        examType = 'B';
-      } else {
-        examType = 'A';
-      }
+      if (varNames.has('도서산간') || varNames.has('무게') || listNames.has('접수내역') || /신현택배|^c\b/i.test(fileName)) examType = 'C';
+      else if (varNames.has('평일') || varNames.has('인원') || listNames.has('입장내역') || /신현랜드|^b\b/i.test(fileName)) examType = 'B';
 
-      const TYPE_SPEC = {
-        A: {
-          label: 'A형 (신현중 매점 계산기)',
-          unitVar: '가격', unitVal: 1500, qtyVar: '개수', condVar: '회원',
-          listName: '주문내역', funcName: '할인계산',
-          thresholds: [4, 40], // A형 문제지 미션5 '40이상' 오타까지 모두 정답 인정!
-          deltaOp: 'MINUS', deltaVal: 1000
-        },
-        B: {
-          label: 'B형 (신현랜드 입장료 계산기)',
-          unitVar: '입장료', unitVal: 6000, qtyVar: '인원', condVar: '평일',
-          listName: '입장내역', funcName: '단체할인계산',
-          thresholds: [5],
-          deltaOp: 'MINUS', deltaVal: 5000
-        },
-        C: {
-          label: 'C형 (신현택배 요금 계산기)',
-          unitVar: 'kg당요금', unitVal: 800, qtyVar: '무게', condVar: '도서산간',
-          listName: '접수내역', funcName: '추가요금계산',
-          thresholds: [10],
-          deltaOp: 'PLUS', deltaVal: 3000
-        }
+      const SPEC = {
+        A: { label: 'A형 (신현중 매점 계산기)', unitVar: '가격', unitVal: 1500, qtyVar: '개수', condVar: '회원', listName: '주문 내역', funcName: '할인 계산', thresholds: [4, 40], deltaOp: 'MINUS', deltaVal: 1000 },
+        B: { label: 'B형 (신현랜드 입장료 계산기)', unitVar: '입장료', unitVal: 6000, qtyVar: '인원', condVar: '평일', listName: '입장 내역', funcName: '단체 할인 계산', thresholds: [5], deltaOp: 'MINUS', deltaVal: 5000 },
+        C: { label: 'C형 (신현택배 요금 계산기)', unitVar: 'kg당요금', unitVal: 800, qtyVar: '무게', condVar: '도서산간', listName: '접수 내역', funcName: '추가 요금 계산', thresholds: [10], deltaOp: 'PLUS', deltaVal: 3000 }
       }[examType];
 
-      // 메인 스크립트 및 함수 내부 블록 수집
       const mainThreads = [];
-      (project.objects || []).forEach(obj => {
-        const parsed = parseScriptJson(obj.script);
-        parsed.forEach(th => { if (Array.isArray(th)) mainThreads.push(th); });
+      (project.objects || []).forEach(o => {
+        parseScriptJson(o.script).forEach(th => { if (Array.isArray(th)) mainThreads.push(th); });
       });
-
-      const funcDefs = [];
-      (project.functions || []).forEach(fn => {
+      const funcDefs = (project.functions || []).map(fn => {
         const content = parseScriptJson(fn.content);
-        const fnBlocks = [];
-        walkBlockNode(content, b => fnBlocks.push(b));
-        funcDefs.push({ id: fn.id, blocks: fnBlocks, rawContent: content });
+        const blocks = [];
+        walkBlockNode(content, b => blocks.push(b));
+        return { id: fn.id, blocks };
       });
 
       const mainBlocks = [];
       walkBlockNode(mainThreads, b => mainBlocks.push(b));
       const allBlocks = mainBlocks.concat(...funcDefs.map(f => f.blocks));
 
-      // 시작 블록에 연결된 유효 블록 수 계산 (수업 과제 완성도용)
       let connectedCount = 0;
       mainThreads.forEach(th => {
         if (th.length > 0 && String(th[0].type || '').startsWith('when_')) {
@@ -1515,146 +1230,1410 @@
         }
       });
 
-      const varNormOf = (idOrNode) => {
-        if (!idOrNode) return '';
-        if (typeof idOrNode === 'string') return varsById[idOrNode]?.norm || normKey(idOrNode);
-        if (typeof idOrNode === 'object' && idOrNode.type === 'get_variable') {
-          return varsById[idOrNode.params?.[0]]?.norm || '';
-        }
+      const varNormOf = (x) => {
+        if (!x) return '';
+        if (typeof x === 'string') return varsById[x]?.norm || normKey(x);
+        if (typeof x === 'object' && x.type === 'get_variable') return varsById[x.params?.[0]]?.norm || '';
         return '';
       };
 
-      const nodeContainsText = (node, target) => {
+      const hasText = (node, kw) => {
         let hit = false;
         walkBlockNode(node, b => {
-          (b.params || []).forEach(p => {
-            if (typeof p === 'string' || typeof p === 'number') {
-              if (String(p).includes(target)) hit = true;
-            }
-          });
+          (b.params || []).forEach(p => { if ((typeof p === 'string' || typeof p === 'number') && String(p).includes(kw)) hit = true; });
         });
         return hit;
       };
 
-      // -------------------- 미션 1: 디버깅, 변수 (총액 = 단가 × 수량) --------------------
-      let m1Status = 'none';
-      let m1Reason = '기본 작품의 더하기(+) 오류가 아직 고쳐지지 않았습니다.';
-      const totalSetBlocks = allBlocks.filter(b => b.type === 'set_variable' && varNormOf(b.params?.[0]) === '총액');
-      for (const sb of totalSetBlocks) {
-        const expr = sb.params?.[1];
-        let hasMulti = false, hasPlus = false, usesUnit = false, usesQty = false;
-        walkBlockNode(expr, b => {
-          if (b.type === 'calc_basic') {
-            if (b.params?.[1] === 'MULTI') hasMulti = true;
-            if (b.params?.[1] === 'PLUS') hasPlus = true;
+      // 미션 1: 총액 = 단가 × 수량 (MULTI)
+      let m1 = 'none', m1Msg = '기본 작품의 더하기(+) 오류가 수정되지 않았습니다.';
+      allBlocks.filter(b => b.type === 'set_variable' && varNormOf(b.params?.[0]) === '총액').forEach(sb => {
+        let multi = false, plus = false, uOk = false, qOk = false;
+        walkBlockNode(sb.params?.[1], sub => {
+          if (sub.type === 'calc_basic') {
+            if (sub.params?.[1] === 'MULTI') multi = true;
+            if (sub.params?.[1] === 'PLUS') plus = true;
           }
-          if (b.type === 'get_variable') {
-            const vn = varNormOf(b);
-            if (vn === TYPE_SPEC.unitVar) usesUnit = true;
-            if (vn === TYPE_SPEC.qtyVar) usesQty = true;
+          if (sub.type === 'get_variable') {
+            const vn = varNormOf(sub);
+            if (vn === SPEC.unitVar) uOk = true;
+            if (vn === SPEC.qtyVar) qOk = true;
           }
-          if (b.type === 'get_canvas_input_value') usesQty = true;
-          if (b.type === 'number' || b.type === 'text') {
-            if (Number(b.params?.[0]) === TYPE_SPEC.unitVal) usesUnit = true;
-          }
+          if (sub.type === 'get_canvas_input_value') qOk = true;
+          if ((sub.type === 'number' || sub.type === 'text') && Number(sub.params?.[0]) === SPEC.unitVal) uOk = true;
         });
-        if (hasMulti && usesUnit && usesQty) {
-          m1Status = 'complete';
-          m1Reason = `총액을 [${TYPE_SPEC.unitVar} × ${TYPE_SPEC.qtyVar}] 곱하기 연산으로 정확히 수정했습니다.`;
-          break;
-        } else if (hasMulti || !hasPlus) {
-          m1Status = 'partial';
-          m1Reason = '더하기 오류를 수정하려 했으나 단가×수량 곱셈 식이 일부 부정확합니다.';
-        }
-      }
+        if (multi && uOk && qOk) { m1 = 'complete'; m1Msg = `총액을 [${SPEC.unitVar} × ${SPEC.qtyVar}] 곱셈으로 정확히 수정했습니다.`; }
+        else if (m1 !== 'complete' && (multi || !plus)) { m1 = 'partial'; m1Msg = '연산 블록을 수정했으나 단가×수량 구성이 일부 부정확합니다.'; }
+      });
 
-      // -------------------- 미션 2: 논리연산(AND), 선택 구조(if_else) --------------------
-      const askCount = allBlocks.filter(b => b.type === 'ask_and_wait').length;
-      const setsCondVar = allBlocks.some(b => b.type === 'set_variable' && varNormOf(b.params?.[0]) === TYPE_SPEC.condVar);
-      const hasAndBlock = allBlocks.some(b => b.type === 'boolean_and_or' && String(b.params?.[1] || '').toUpperCase() === 'AND');
-      let hasThresholdCmp = false;
-      let usedTypo40 = false;
-      let hasYesCmp = false;
-
+      // 미션 2: 질문+변수 저장, 논리연산 AND, 만약~아니면 최종 금액 계산, 말하기
+      const askCnt = allBlocks.filter(b => b.type === 'ask_and_wait').length;
+      const setsCond = allBlocks.some(b => b.type === 'set_variable' && varNormOf(b.params?.[0]) === SPEC.condVar);
+      const hasAnd = allBlocks.some(b => b.type === 'boolean_and_or' && String(b.params?.[1] || '').toUpperCase() === 'AND');
+      let hasTh = false, used40 = false, hasYes = false;
       allBlocks.filter(b => b.type === 'boolean_basic_operator').forEach(b => {
         const op = String(b.params?.[1] || '').toUpperCase();
-        const txt = JSON.stringify(b.params || []);
-        if (txt.includes('예')) hasYesCmp = true;
-        TYPE_SPEC.thresholds.forEach(th => {
-          if (txt.includes(`"${th}"`) || txt.includes(`"${th - 1}"`) || txt.includes(`:${th}`)) {
-            if (['GREATER_OR_EQUAL', 'GREATER', 'LESS_OR_EQUAL', 'LESS'].includes(op)) {
-              hasThresholdCmp = true;
-              if (th === 40) usedTypo40 = true;
-            }
+        const raw = JSON.stringify(b.params || []);
+        if (raw.includes('예')) hasYes = true;
+        SPEC.thresholds.forEach(t => {
+          if ((raw.includes(`"${t}"`) || raw.includes(`"${t - 1}"`) || raw.includes(`:${t}`)) &&
+              ['GREATER_OR_EQUAL', 'GREATER', 'LESS_OR_EQUAL', 'LESS'].includes(op)) {
+            hasTh = true;
+            if (t === 40) used40 = true;
           }
         });
       });
-
-      const ifElseBlocks = allBlocks.filter(b => b.type === 'if_else' || b.type === '_if');
-      let setsFinalWithDelta = false;
-      let setsFinalToTotal = false;
+      const hasIfElse = allBlocks.some(b => b.type === 'if_else' || b.type === '_if');
+      let finalDelta = false, finalBase = false;
       allBlocks.filter(b => b.type === 'set_variable' && varNormOf(b.params?.[0]) === '최종금액').forEach(sb => {
-        const expr = sb.params?.[1];
-        if (expr?.type === 'get_variable' && varNormOf(expr) === '총액') setsFinalToTotal = true;
-        walkBlockNode(expr, sub => {
-          if (sub.type === 'calc_basic' && sub.params?.[1] === TYPE_SPEC.deltaOp) {
-            if (JSON.stringify(sub.params).includes(String(TYPE_SPEC.deltaVal))) setsFinalWithDelta = true;
-          }
+        const ex = sb.params?.[1];
+        if (ex?.type === 'get_variable' && varNormOf(ex) === '총액') finalBase = true;
+        walkBlockNode(ex, sub => {
+          if (sub.type === 'calc_basic' && sub.params?.[1] === SPEC.deltaOp && JSON.stringify(sub.params).includes(String(SPEC.deltaVal))) finalDelta = true;
         });
       });
+      const finalVarId = Object.keys(varsById).find(id => varsById[id].norm === '최종금액') || '최종';
+      const speaksFinal = allBlocks.some(b => (b.type === 'dialog_time' || b.type === 'dialog') && JSON.stringify(b.params || []).includes(finalVarId));
 
-      const speaksFinal = allBlocks.some(b =>
-        (b.type === 'dialog_time' || b.type === 'dialog') &&
-        JSON.stringify(b.params || []).includes(
-          Object.keys(varsById).find(id => varsById[id].norm === '최종금액') || '최종'
-        )
-      );
+      let p2Cnt = 0;
+      if (askCnt >= 2 || setsCond) p2Cnt++;
+      if (hasAnd && hasTh && hasYes) p2Cnt++;
+      if (hasIfElse && finalDelta && finalBase) p2Cnt++;
+      if (speaksFinal) p2Cnt++;
 
-      let m2ScoreParts = 0;
-      if (askCount >= 2 || setsCondVar) m2ScoreParts++;
-      if (hasAndBlock && hasThresholdCmp && hasYesCmp) m2ScoreParts++;
-      if (ifElseBlocks.length > 0 && setsFinalWithDelta && setsFinalToTotal) m2ScoreParts++;
-      if (speaksFinal) m2ScoreParts++;
-
-      let m2Status = 'none';
-      let m2Reason = '추가 질문 및 논리연산(그리고) 선택 구조가 아직 구현되지 않았습니다.';
-      if (m2ScoreParts >= 3 && hasAndBlock && setsFinalWithDelta) {
-        m2Status = 'complete';
-        m2Reason = `논리연산(그리고)과 만약~아니면 구조로 최종 금액(${TYPE_SPEC.deltaOp === 'MINUS' ? '-' : '+'}${TYPE_SPEC.deltaVal}원)을 정확히 계산했습니다.` +
-          (usedTypo40 ? ' (※ A형 문제지 5번의 40이상 표기 기준도 정답으로 인정됨)' : '');
-      } else if (m2ScoreParts >= 1 || ifElseBlocks.length > 0 || hasAndBlock) {
-        m2Status = 'partial';
-        m2Reason = `조건문·질문·논리연산 중 일부만 구현되었습니다 (핵심 요소 ${m2ScoreParts}/4 충족).`;
+      let m2 = 'none', m2Msg = '조건 질문 및 논리연산(그리고) 선택 구조가 없습니다.';
+      if (p2Cnt >= 3 && hasAnd && finalDelta) {
+        m2 = 'complete';
+        m2Msg = `논리연산(그리고)과 선택 구조로 최종 금액(${SPEC.deltaOp === 'MINUS' ? '-' : '+'}${SPEC.deltaVal}원)을 정확히 계산했습니다.` +
+          (used40 ? ' (※ A형 문제지 5번의 40이상 표기도 정답 인정)' : '');
+      } else if (p2Cnt >= 1 || hasIfElse || hasAnd) {
+        m2 = 'partial';
+        m2Msg = `질문·논리연산·선택 구조 중 일부만 구현되었습니다 (${p2Cnt}/4 요소 확인).`;
       }
 
-      // -------------------- 미션 3: 중첩 제어 구조 ('종료' 반복) --------------------
-      const loopBlocks = mainBlocks.filter(b => b.type === 'repeat_inf' || b.type === 'repeat_while_true');
-      const checksExit = allBlocks.some(b => b.type === 'boolean_basic_operator' && nodeContainsText(b, '종료'));
-      const hasStopBlock = allBlocks.some(b => b.type === 'stop_run' || b.type === 'stop_object');
-      let nestedAskAndDecision = false;
-      loopBlocks.forEach(lb => {
-        let innerAsk = false, innerDecision = false;
+      // 미션 3: 반복 + '종료' 멈추기 + 반복 내부 중첩 실행
+      const loops = mainBlocks.filter(b => b.type === 'repeat_inf' || b.type === 'repeat_while_true');
+      const hasExit = allBlocks.some(b => b.type === 'boolean_basic_operator' && hasText(b, '종료'));
+      const hasStop = allBlocks.some(b => b.type === 'stop_run' || b.type === 'stop_object');
+      let nestedOk = false;
+      loops.forEach(lb => {
+        let inAsk = false, inDec = false;
         walkBlockNode(lb.statements, sub => {
-          if (sub.type === 'ask_and_wait') innerAsk = true;
-          if (sub.type === 'if_else' || String(sub.type || '').startsWith('func_')) innerDecision = true;
+          if (sub.type === 'ask_and_wait') inAsk = true;
+          if (sub.type === 'if_else' || String(sub.type || '').startsWith('func_')) inDec = true;
         });
-        if (innerAsk && innerDecision) nestedAskAndDecision = true;
+        if (inAsk && inDec) nestedOk = true;
       });
-
-      let m3Status = 'none';
-      let m3Reason = '계속 주문을 받는 반복 구조가 없습니다.';
-      if (loopBlocks.length > 0 && checksExit && (hasStopBlock || mainBlocks.some(b => b.type === 'repeat_while_true')) && nestedAskAndDecision) {
-        m3Status = 'complete';
-        m3Reason = `'종료' 입력 시 멈추는 반복 구조 안에 질문과 조건 판단(또는 함수 호출)이 올바르게 중첩되었습니다.`;
-      } else if (loopBlocks.length > 0 || checksExit) {
-        m3Status = 'partial';
-        m3Reason = '반복 블록 또는 종료 조건 중 일부만 연결되어 있습니다.';
+      let m3 = 'none', m3Msg = '반복 구조가 구현되지 않았습니다.';
+      if (loops.length > 0 && hasExit && (hasStop || mainBlocks.some(b => b.type === 'repeat_while_true')) && nestedOk) {
+        m3 = 'complete'; m3Msg = `'종료' 입력 시 멈추는 반복 구조 안에 조건 판단이 올바르게 중첩되었습니다.`;
+      } else if (loops.length > 0 || hasExit) {
+        m3 = 'partial'; m3Msg = '반복 블록 또는 종료 조건 중 일부만 구현되었습니다.';
       }
 
-      // -------------------- 미션 4: 리스트 추가 및 합계 누적 후 말하기 --------------------
+      // 미션 4: 리스트 추가 + 합계 누적 + 종료 시 항목 수와 합계 말하기
       const hasListAdd = allBlocks.some(b => b.type === 'add_value_to_list');
+      const sumVarId = Object.keys(varsById).find(id => varsById[id].norm === '합계') || '';
       const hasSumAccum = allBlocks.some(b => {
         if (b.type === 'change_variable' && varNormOf(b.params?.[0]) === '합계') return true;
         if (b.type === 'set_variable' && varNormOf(b.params?.[0]) === '합계') {
-          let plusSelf = false;
-          walkBlock
+          let ok = false;
+          walkBlockNode(b.params?.[1], sub => { if (sub.type === 'calc_basic' && sub.params?.[1] === 'PLUS') ok = true; });
+          return ok;
+        }
+        return false;
+      });
+      const speaksSummary = allBlocks.some(b => {
+        if (b.type !== 'dialog_time' && b.type !== 'dialog') return false;
+        const raw = JSON.stringify(b.params || []);
+        return raw.includes('length_of_list') && (sumVarId ? raw.includes(sumVarId) : raw.includes('합계'));
+      });
+      // 멈추기 뒤에 말하기를 둔 실수 탐지
+      let stopOrderWarn = false;
+      walkBlockNode(mainThreads, b => {
+        if (Array.isArray(b.statements)) {
+          b.statements.forEach(stList => {
+            if (!Array.isArray(stList)) return;
+            const stopIdx = stList.findIndex(x => x?.type === 'stop_run' || x?.type === 'stop_object');
+            const dlgIdx = stList.findIndex(x => (x?.type === 'dialog_time' || x?.type === 'dialog') && JSON.stringify(x.params || []).includes('length_of_list'));
+            if (stopIdx !== -1 && dlgIdx > stopIdx) stopOrderWarn = true;
+          });
+        }
+      });
+
+      let m4Cnt = (hasListAdd ? 1 : 0) + (hasSumAccum ? 1 : 0) + (speaksSummary ? 1 : 0);
+      let m4 = 'none', m4Msg = '리스트 추가 및 합계 누적 블록이 없습니다.';
+      if (m4Cnt === 3 && !stopOrderWarn) {
+        m4 = 'complete'; m4Msg = `[${SPEC.listName}] 리스트 추가, 합계 누적, 종료 시 건수·합계 말하기를 모두 완성했습니다.`;
+      } else if (m4Cnt >= 1) {
+        m4 = 'partial';
+        m4Msg = `리스트 추가(${hasListAdd ? 'O' : 'X'}) · 합계 누적(${hasSumAccum ? 'O' : 'X'}) · 건수/합계 말하기(${speaksSummary ? 'O' : 'X'})` +
+          (stopOrderWarn ? ' ※ 주의: [모든 코드 멈추기] 뒤에 말하기 블록이 있어 실행되지 않습니다.' : '');
+      }
+
+      // 미션 5: 함수 정의 내부에 선택 구조 포함 + 메인 스크립트에서 함수 호출
+      const fnHasLogic = funcDefs.some(f => f.blocks.some(b => b.type === 'if_else' || b.type === '_if'));
+      const fnCalledInMain = mainBlocks.some(b => String(b.type || '').startsWith('func_'));
+      let m5 = 'none', m5Msg = `[${SPEC.funcName}] 함수가 만들어지지 않았습니다.`;
+      if (fnHasLogic && fnCalledInMain) {
+        m5 = 'complete'; m5Msg = `[${SPEC.funcName}] 함수 안에 조건 판단 블록을 넣고 메인 코드에서 정상 호출했습니다.`;
+      } else if (funcDefs.length > 0 || fnCalledInMain) {
+        m5 = 'partial'; m5Msg = `함수는 존재하나 내부 조건문(${fnHasLogic ? 'O' : 'X'}) 또는 메인 호출(${fnCalledInMain ? 'O' : 'X'})이 빠졌습니다.`;
+      }
+
+      return {
+        examType,
+        typeLabel: SPEC.label,
+        totalBlocks: allBlocks.length,
+        connectedCount,
+        missions: { m1, m2, m3, m4, m5 },
+        reasons: { m1: m1Msg, m2: m2Msg, m3: m3Msg, m4: m4Msg, m5: m5Msg }
+      };
+    }
+
+    // 파일명에서 학생 매칭 또는 신규 생성
+    function matchOrCreateStudentFromFileName(fileName) {
+      const base = fileName.replace(/\.(ent|zip)$/i, '').trim();
+      const cls = getCurrentClass();
+      const numMatch = base.match(/(\d{4,5})/);
+      const korMatches = base.match(/[가-힣]{2,4}/g) || [];
+      const ignoreWords = new Set(['신현중', '신현무인', '매점자판', '신현랜드', '신현택배', '복사본', '복사본으', '파일이름', '학번이름', '바꾸세요', '수행평가', '계산기']);
+      const candName = korMatches.find(w => !ignoreWords.has(w)) || '';
+
+      if (numMatch) {
+        const no = numMatch[1];
+        const byNo = cls.students.find(s => String(s.studentNo).trim() === no);
+        if (byNo) return byNo;
+      }
+      if (candName) {
+        const byName = cls.students.find(s => s.name === candName);
+        if (byName) return byName;
+      }
+      const newSt = createStudent(numMatch ? numMatch[1] : '', candName || base.slice(0, 12), cls.taskCount);
+      cls.students.push(newSt);
+      return newSt;
+    }
+
+    async function extractEntEntriesFromFiles(fileList) {
+      const entries = [];
+      for (const file of Array.from(fileList || [])) {
+        const buf = new Uint8Array(await file.arrayBuffer());
+        if (/\.zip$/i.test(file.name) && window.JSZip) {
+          const z = await window.JSZip.loadAsync(buf);
+          for (const path of Object.keys(z.files)) {
+            const zf = z.files[path];
+            if (!zf.dir && /\.ent$/i.test(path)) {
+              const baseName = path.split('/').pop();
+              entries.push({ name: baseName, bytes: await zf.async('uint8array') });
+            }
+          }
+        } else if (/\.ent$/i.test(file.name)) {
+          entries.push({ name: file.name, bytes: buf });
+        }
+      }
+      return entries;
+    }
+
+    async function handleEntryMissionFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      try {
+        const entFiles = await extractEntEntriesFromFiles(fileList);
+        if (!entFiles.length) return showToast('.ent 파일 또는 .ent가 담긴 .zip 파일을 넣어주세요.', '⚠️');
+        let okCnt = 0;
+        for (const item of entFiles) {
+          try {
+            const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
+            const res = analyzeEntryProject(proj, item.name);
+            const st = matchOrCreateStudentFromFileName(item.name);
+            st.examType = res.examType;
+            st.uploadedFileName = item.name;
+            st.missions = Object.assign({}, res.missions);
+            st.missionManualScore = null;
+            st.analysisReport = res;
+            okCnt++;
+          } catch (innerErr) {
+            console.warn(innerErr);
+          }
+        }
+        saveState();
+        renderAll();
+        showToast(`${okCnt}명의 엔트리 작품을 정밀 분석하여 미션 ①~⑤ 점수를 반영했습니다!`, '🎉');
+      } catch (e) {
+        showToast(`파일 분석 중 오류: ${e.message}`, '⚠️');
+      }
+    }
+
+    async function handleTaskCompletionFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      const entFiles = await extractEntEntriesFromFiles(fileList);
+      if (!entFiles.length) return showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
+      const idx = selectedTaskUploadIndex;
+      let cnt = 0;
+      for (const item of entFiles) {
+        try {
+          const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
+          const res = analyzeEntryProject(proj, item.name);
+          const st = matchOrCreateStudentFromFileName(item.name);
+          st.tasks[idx] = res.connectedCount >= 6 ? 'complete' : 'incomplete';
+          st.taskManualScore = null;
+          cnt++;
+        } catch (e) {}
+      }
+      saveState();
+      renderAll();
+      showToast(`${idx + 1}번 수업 과제 ${cnt}개 파일의 완성/미완성 판별을 반영했습니다!`, '✅');
+    }
+
+    function runDemoEntryAutoGrade() {
+      const cls = getCurrentClass();
+      if (!cls.students.length) cls.students.push(createStudent('10101', '김민준', cls.taskCount));
+      const demos = [
+        { type: 'A', label: 'A형 (신현중 매점 계산기)', m: { m1: 'complete', m2: 'complete', m3: 'complete', m4: 'complete', m5: 'complete' } },
+        { type: 'B', label: 'B형 (신현랜드 입장료 계산기)', m: { m1: 'complete', m2: 'complete', m3: 'complete', m4: 'partial', m5: 'none' } },
+        { type: 'C', label: 'C형 (신현택배 요금 계산기)', m: { m1: 'complete', m2: 'partial', m3: 'none', m4: 'none', m5: 'none' } }
+      ];
+      cls.students.slice(0, 3).forEach((st, i) => {
+        const d = demos[i % demos.length];
+        st.examType = d.type;
+        st.uploadedFileName = `${st.studentNo} ${st.name}_예시.ent`;
+        st.missions = Object.assign({}, d.m);
+        st.analysisReport = {
+          examType: d.type,
+          typeLabel: d.label,
+          totalBlocks: 28 - i * 6,
+          connectedCount: 26 - i * 6,
+          missions: d.m,
+          reasons: {
+            m1: '총액을 단가 × 수량 곱셈 블록으로 올바르게 고쳤습니다.',
+            m2: d.m.m2 === 'complete' ? '논리연산(그리고)과 선택 구조로 최종 금액을 정확히 계산했습니다.' : '조건식 일부가 누락되었습니다.',
+            m3: d.m.m3 === 'complete' ? `'종료' 입력 시 멈추는 중첩 반복 구조를 완성했습니다.` : '반복 블록이 연결되지 않았습니다.',
+            m4: d.m.m4 === 'complete' ? '리스트 추가 및 합계 누적 후 말하기를 모두 완성했습니다.' : '리스트 추가만 있고 합계 말하기가 빠졌습니다.',
+            m5: d.m.m5 === 'complete' ? '함수 내부에 조건문을 넣고 메인에서 정상 호출했습니다.' : '함수가 아직 호출되지 않았습니다.'
+          }
+        };
+      });
+      saveState();
+      renderAll();
+      showToast('A·B·C형 예시 채점 결과를 적용했습니다! [🔎 분석 상세]를 눌러 확인해 보세요.', '🧪');
+    }
+
+    // =====================================================================
+    // 7. 화면 렌더링 (학급 바 + 5단계 탭)
+    // =====================================================================
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function getFilteredStudents(cls) {
+      const q = searchQuery.trim().toLowerCase();
+      if (!q) return cls.students;
+      return cls.students.filter(s => String(s.studentNo).toLowerCase().includes(q) || String(s.name).toLowerCase().includes(q));
+    }
+
+    function renderAll() {
+      if (!appState) return;
+      renderClassTabs();
+      renderStepTabs();
+      renderActiveTab();
+    }
+
+    function renderClassTabs() {
+      const box = document.getElementById('classTabList');
+      if (!box) return;
+      box.innerHTML = appState.classes.map(c => {
+        const active = c.id === appState.activeClassId;
+        return `<button type="button" onclick="selectClass('${c.id}')"
+          class="px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition ${
+            active
+              ? 'bg-[#e11d74] text-white shadow-sm'
+              : 'bg-pink-50/80 hover:bg-pink-100 text-rose-950 border border-pink-200'
+          }">${escapeHtml(c.name)} <span class="${active ? 'text-pink-100' : 'text-[#e11d74]'} ml-0.5">(${c.students.length}명)</span></button>`;
+      }).join('');
+    }
+
+    function renderStepTabs() {
+      const bar = document.getElementById('stepTabBar');
+      if (!bar) return;
+      bar.innerHTML = STEP_TABS.map(t => {
+        const active = t.id === appState.activeTab;
+        return `<button type="button" onclick="switchStepTab('${t.id}')"
+          class="p-3 rounded-2xl border-2 text-left transition flex flex-col justify-between ${
+            active
+              ? 'bg-gradient-to-br from-[#e11d74] to-pink-500 text-white border-[#e11d74] shadow-sm'
+              : 'bg-pink-50/40 hover:bg-pink-50 text-rose-950 border-pink-200'
+          }">
+          <div class="flex items-center justify-between gap-1">
+            <span class="text-sm font-black">${t.num}</span>
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-extrabold ${active ? 'bg-white/20 text-white' : 'bg-pink-100 text-[#e11d74]'}">${t.badge}</span>
+          </div>
+          <div class="text-xs sm:text-sm font-extrabold mt-1.5 leading-snug">${t.title}</div>
+        </button>`;
+      }).join('');
+    }
+
+    function selectClass(classId) {
+      appState.activeClassId = classId;
+      selectedTaskUploadIndex = 0;
+      renderAll();
+    }
+
+    function switchStepTab(tabId) {
+      appState.activeTab = tabId;
+      renderStepTabs();
+      renderActiveTab();
+    }
+
+    function handleSearchInput(val) {
+      searchQuery = val || '';
+      renderActiveTab();
+    }
+
+    function renderActiveTab() {
+      const box = document.getElementById('activeTabContainer');
+      if (!box) return;
+      const tab = appState.activeTab;
+      if (tab === 'p1_missions') renderTabP1Missions(box);
+      else if (tab === 'p1_tasks') renderTabP1Tasks(box);
+      else if (tab === 'p2_debate') renderTabP2Debate(box);
+      else if (tab === 'p2_exams') renderTabP2Exams(box);
+      else renderTabSummary(box);
+    }
+
+    // -------------------- 탭 ① 프로젝트 1 : 엔트리 미션 자동 채점 (30점) --------------------
+    function renderTabP1Missions(box) {
+      const cls = getCurrentClass();
+      const students = getFilteredStudents(cls);
+      const mode = appState.settings.p1ScoringMode || 'paper_plus_5';
+
+      const statusBtn = (stId, key, val, is6Pt = false) => {
+        const styles = {
+          complete: 'bg-emerald-600 text-white border-emerald-600',
+          partial:  'bg-amber-400 text-amber-950 border-amber-500',
+          basic:    'bg-orange-200 text-orange-950 border-orange-300',
+          none:     'bg-slate-100 text-slate-500 border-slate-200 hover:bg-pink-50'
+        };
+        const labels4 = { complete: '완료 (+4점)', partial: '부분 (+2점)', none: '미해결 (0점)' };
+        const labels6 = { complete: '완료 (+6점)', partial: '부분 (+4점)', basic: '기초 (+2점)', none: '미해결 (0점)' };
+        const lb = is6Pt ? (labels6[val] || labels6.none) : (labels4[val] || labels4.none);
+        return `<button type="button" onclick="cycleMissionStatus('${stId}','${key}')"
+          class="w-full px-2.5 py-2 rounded-xl border text-xs font-extrabold transition ${styles[val] || styles.none}">${lb}</button>`;
+      };
+
+      box.innerHTML = `
+        <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">① 프로젝트 1 : 엔트리 프로그래밍 미션 자동 채점 (30점 만점 · 기본 6점)</h2>
+              <p class="text-xs text-rose-900/75 font-semibold mt-0.5">학생들의 <code class="bg-pink-100 px-1 rounded">.ent</code> 파일 여러 개 또는 클래스룸 <code class="bg-pink-100 px-1 rounded">.zip</code> 압축 파일을 끌어다 놓으면 A·B·C형을 자동 구분하여 채점합니다.</p>
+            </div>
+            <button type="button" onclick="runDemoEntryAutoGrade()"
+              class="px-3.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold">
+              🧪 A·B·C형 예시 자동 채점 체험하기
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <button type="button" onclick="setP1ScoringMode('paper_plus_5')"
+              class="p-3 rounded-2xl border-2 text-left text-xs font-extrabold transition ${mode === 'paper_plus_5' ? 'border-[#e11d74] bg-pink-50/70 text-[#291522]' : 'border-pink-100 bg-white text-rose-900/75'}">
+              ✅ 추천 모드 1 : 종이 문제지 서술 포함 균등 배점 (기본 6점 + 문제지 서술 4점 + 미션 1~5 각 4점 = 30점)
+            </button>
+            <button type="button" onclick="setP1ScoringMode('entry_only_5')"
+              class="p-3 rounded-2xl border-2 text-left text-xs font-extrabold transition ${mode === 'entry_only_5' ? 'border-[#e11d74] bg-pink-50/70 text-[#291522]' : 'border-pink-100 bg-white text-rose-900/75'}">
+              💻 추천 모드 2 : 엔트리 파일 5개 미션만으로 채점 (기본 6점 + 미션1[4]·미션2[6]·미션3[6]·미션4[4]·미션5[4] = 30점)
+            </button>
+          </div>
+
+          <label id="entryMissionDropZone"
+            ondragover="event.preventDefault(); this.classList.add('drop-active');"
+            ondragleave="this.classList.remove('drop-active');"
+            ondrop="event.preventDefault(); this.classList.remove('drop-active'); handleEntryMissionFiles(event.dataTransfer.files);"
+            class="block border-2 border-dashed border-pink-300 hover:border-[#e11d74] bg-pink-50/50 rounded-2xl p-5 text-center cursor-pointer transition">
+            <div class="text-sm sm:text-base font-extrabold text-[#e11d74]">📂 여기에 학생 엔트리 작품(.ent) 또는 학급 일괄 압축 파일(.zip)을 끌어다 놓거나 클릭하세요</div>
+            <div class="text-xs text-rose-900/75 font-semibold mt-1">A형(매점 계산기) · B형(신현랜드) · C형(신현택배) 자동 판별 및 미션 ①~⑤ 블록 구조 정밀 채점</div>
+            <input type="file" multiple accept=".ent,.zip" class="hidden" onchange="handleEntryMissionFiles(this.files)">
+          </label>
+
+          ${mode === 'paper_plus_5' ? `
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <span class="font-extrabold text-rose-950">종이 문제지 서술 답안(미션① 틀린 블록·이유·고친 답) 일괄 설정:</span>
+            <button type="button" onclick="setAllPaperAnswers('complete')" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold">전원 작성 완료(+4점)</button>
+            <button type="button" onclick="setAllPaperAnswers('none')" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold">전원 미작성(0점)</button>
+          </div>` : ''}
+
+          <div class="overflow-x-auto border border-pink-200 rounded-2xl">
+            <table class="w-full text-left border-collapse min-w-[1080px]">
+              <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
+                <tr>
+                  <th class="py-3 px-3 w-52">학번 · 이름</th>
+                  <th class="py-3 px-2 w-24 text-center">유형</th>
+                  ${mode === 'paper_plus_5' ? '<th class="py-3 px-2 w-32 text-center">문제지 서술 답안</th>' : ''}
+                  <th class="py-3 px-2 text-center">미션 1<br><span class="font-semibold text-[11px]">오류 고치기(곱셈)</span></th>
+                  <th class="py-3 px-2 text-center">미션 2<br><span class="font-semibold text-[11px]">조건과 논리연산</span></th>
+                  <th class="py-3 px-2 text-center">미션 3<br><span class="font-semibold text-[11px]">종료 반복 중첩</span></th>
+                  <th class="py-3 px-2 text-center">미션 4<br><span class="font-semibold text-[11px]">리스트와 합계</span></th>
+                  <th class="py-3 px-2 text-center">미션 5<br><span class="font-semibold text-[11px]">함수 만들기·호출</span></th>
+                  <th class="py-3 px-3 w-40 text-center">미션 점수 (30점)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-pink-100 text-xs">
+                ${students.map(st => {
+                  const mScore = calcP1MissionScore(st);
+                  const p1Tot = calcProject1Total(st, cls.taskCount);
+                  const pMap = { complete: ['작성 완료 (+4점)', 'bg-emerald-600 text-white'], partial: ['부분 작성 (+2점)', 'bg-amber-400 text-amber-950'], none: ['미작성 (0점)', 'bg-slate-100 text-slate-500'] };
+                  const [pLbl, pCls] = pMap[st.paperAnswer] || pMap.complete;
+                  return `<tr class="hover:bg-pink-50/30">
+                    <td class="py-2.5 px-3">
+                      <div class="flex items-center gap-1.5">
+                        <input type="text" value="${escapeHtml(st.studentNo)}" oninput="updateStudentBasicField('${st.id}','studentNo',this.value)"
+                          class="w-16 px-2 py-1.5 rounded-lg border border-pink-200 font-extrabold text-xs bg-pink-50/30 focus:bg-white">
+                        <input type="text" value="${escapeHtml(st.name)}" oninput="updateStudentBasicField('${st.id}','name',this.value)"
+                          class="w-24 px-2 py-1.5 rounded-lg border border-pink-200 font-extrabold text-xs bg-pink-50/30 focus:bg-white">
+                      </div>
+                      ${st.uploadedFileName ? `<div class="mt-1 flex items-center gap-1"><span class="text-[11px] text-emerald-700 font-bold truncate max-w-[130px]">${escapeHtml(st.uploadedFileName)}</span><button type="button" onclick="openStudentReportModal('${st.id}')" class="px-1.5 py-0.5 rounded bg-pink-100 text-[#e11d74] font-extrabold text-[11px] shrink-0">🔎 분석 상세</button></div>` : ''}
+                    </td>
+                    <td class="py-2.5 px-2 text-center">
+                      <select onchange="setStudentExamType('${st.id}',this.value)" class="px-2 py-1.5 rounded-xl border border-pink-200 font-extrabold text-xs bg-white">
+                        <option value="" ${!st.examType ? 'selected' : ''}>미지정</option>
+                        <option value="A" ${st.examType === 'A' ? 'selected' : ''}>A형(매점)</option>
+                        <option value="B" ${st.examType === 'B' ? 'selected' : ''}>B형(랜드)</option>
+                        <option value="C" ${st.examType === 'C' ? 'selected' : ''}>C형(택배)</option>
+                      </select>
+                    </td>
+                    ${mode === 'paper_plus_5' ? `<td class="py-2.5 px-2"><button type="button" onclick="cyclePaperAnswer('${st.id}')" class="w-full px-2.5 py-2 rounded-xl font-extrabold transition ${pCls}">${pLbl}</button></td>` : ''}
+                    <td class="py-2.5 px-2">${statusBtn(st.id, 'm1', st.missions.m1, false)}</td>
+                    <td class="py-2.5 px-2">${statusBtn(st.id, 'm2', st.missions.m2, mode === 'entry_only_5')}</td>
+                    <td class="py-2.5 px-2">${statusBtn(st.id, 'm3', st.missions.m3, mode === 'entry_only_5')}</td>
+                    <td class="py-2.5 px-2">${statusBtn(st.id, 'm4', st.missions.m4, false)}</td>
+                    <td class="py-2.5 px-2">${statusBtn(st.id, 'm5', st.missions.m5, false)}</td>
+                    <td class="py-2.5 px-3 text-center">
+                      <div class="text-base font-black text-[#e11d74]">${st.p1Penalty9 ? '9점(미부여)' : mScore + '점'}</div>
+                      <div class="text-[11px] text-rose-900/70 font-bold">프로젝트 1 합계: ${p1Tot}/50점</div>
+                      <label class="inline-flex items-center gap-1 mt-1 text-[11px] font-bold text-rose-800 cursor-pointer">
+                        <input type="checkbox" ${st.p1Penalty9 ? 'checked' : ''} onchange="togglePenalty9('${st.id}','p1')" class="accent-[#e11d74]"> 기본점수 미부여(9점)
+                      </label>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // -------------------- 탭 ② 프로젝트 1 : 수업 시간 엔트리 과제 (20점) --------------------
+    function renderTabP1Tasks(box) {
+      const cls = getCurrentClass();
+      const students = getFilteredStudents(cls);
+      const tCount = cls.taskCount;
+      const cuts = appState.settings.taskCutoffs;
+
+      box.innerHTML = `
+        <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">② 프로젝트 1 : 수업 시간 엔트리 과제 제출 완성도 (20점 만점)</h2>
+              <p class="text-xs text-rose-900/75 font-semibold mt-0.5">반마다 다른 수업 과제 개수 대비 달성률로 평가계획서 배점(<b>20점 · 16점 · 12점 · 8점 · 4점</b>)에 맞춰 자동 환산합니다. (${cuts.c20}%↑:20점 / ${cuts.c16}%↑:16점 / ${cuts.c12}%↑:12점 / ${cuts.c8}%↑:8점 / 미만:4점)</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="flex items-center gap-1.5 bg-pink-50 border border-pink-200 px-3 py-1.5 rounded-2xl text-xs font-extrabold">
+                <span>${escapeHtml(cls.name)} 총 과제 수:</span>
+                <button type="button" onclick="changeClassTaskCount(-1)" class="w-7 h-7 rounded-lg bg-white border border-pink-200 font-black">-</button>
+                <span class="px-2 text-sm text-[#e11d74] font-black">${tCount}개</span>
+                <button type="button" onclick="changeClassTaskCount(1)" class="w-7 h-7 rounded-lg bg-white border border-pink-200 font-black">+</button>
+              </div>
+              <button type="button" onclick="setAllStudentsTasksComplete()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">전원 전체 완성 일괄 설정</button>
+            </div>
+          </div>
+
+          <div class="bg-pink-50/60 border border-pink-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div class="flex flex-wrap items-center gap-2 font-extrabold">
+              <span>📂 엔트리 파일로 수업 과제 완성/미완성 자동 판별:</span>
+              <select onchange="setSelectedTaskUploadIdx(this.value)" class="px-2.5 py-1.5 rounded-xl border border-pink-300 bg-white font-extrabold">
+                ${Array.from({ length: tCount }, (_, i) => `<option value="${i}" ${i === selectedTaskUploadIndex ? 'selected' : ''}>${i + 1}번 과제에 반영</option>`).join('')}
+              </select>
+            </div>
+            <label class="px-3.5 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold cursor-pointer">
+              파일 선택 (.ent / .zip)
+              <input type="file" multiple accept=".ent,.zip" class="hidden" onchange="handleTaskCompletionFiles(this.files)">
+            </label>
+          </div>
+
+          <div class="overflow-x-auto border border-pink-200 rounded-2xl">
+            <table class="w-full text-left border-collapse min-w-[960px]">
+              <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
+                <tr>
+                  <th class="py-3 px-3 w-48">학번 · 이름</th>
+                  <th class="py-3 px-3">수업 시간 엔트리 과제별 상태 (클릭할 때마다 완성 → 미완성 → 미제출 전환)</th>
+                  <th class="py-3 px-3 w-52 text-center">점수 보정 (쪽지시험 등 반영)</th>
+                  <th class="py-3 px-3 w-36 text-center">환산 점수 (20점)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-pink-100 text-xs">
+                ${students.map(st => {
+                  const stats = calcP1TaskStats(st, tCount);
+                  return `<tr class="hover:bg-pink-50/30">
+                    <td class="py-2.5 px-3 font-extrabold">${escapeHtml(st.studentNo)} ${escapeHtml(st.name)}</td>
+                    <td class="py-2.5 px-3">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        ${Array.from({ length: tCount }, (_, i) => {
+                          const v = st.tasks[i] || 'complete';
+                          const map = {
+                            complete: ['완성', 'bg-emerald-600 text-white'],
+                            incomplete: ['미완성', 'bg-amber-400 text-amber-950'],
+                            missing: ['미제출', 'bg-slate-200 text-slate-600']
+                          };
+                          return `<button type="button" onclick="cycleStudentTask('${st.id}',${i})"
+                            class="px-2.5 py-1.5 rounded-xl font-extrabold transition ${map[v][1]}">${i + 1}번 과제: ${map[v][0]}</button>`;
+                        }).join('')}
+                        <button type="button" onclick="setAllTasksForOneStudent('${st.id}','complete')" class="px-2 py-1 rounded-lg bg-pink-50 text-[#e11d74] font-bold">모두 완성</button>
+                        <button type="button" onclick="setAllTasksForOneStudent('${st.id}','missing')" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 font-bold">모두 미제출</button>
+                      </div>
+                    </td>
+                    <td class="py-2.5 px-3 text-center">
+                      <div class="flex flex-wrap justify-center gap-1">
+                        <button type="button" onclick="setStudentManualScore('${st.id}','taskManualScore',null)"
+                          class="px-2 py-1 rounded-lg font-extrabold ${st.taskManualScore === null ? 'bg-[#e11d74] text-white' : 'bg-pink-50 text-rose-900'}">자동</button>
+                        ${[20, 16, 12, 8, 4].map(pt => `<button type="button" onclick="setStudentManualScore('${st.id}','taskManualScore',${pt})"
+                          class="px-2 py-1 rounded-lg font-extrabold ${st.taskManualScore === pt ? 'bg-[#e11d74] text-white' : 'bg-slate-100 text-slate-700'}">${pt}</button>`).join('')}
+                      </div>
+                    </td>
+                    <td class="py-2.5 px-3 text-center">
+                      <div class="text-base font-black text-[#e11d74]">${stats.finalScore}점</div>
+                      <div class="text-[11px] text-rose-900/70 font-bold">달성률 ${stats.rate}% (완성${stats.comp}·미완성${stats.incomp})</div>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // -------------------- 탭 ③ 프로젝트 2 : 토론 3개 영역 채점 (30점) --------------------
+    function renderTabP2Debate(box) {
+      const cls = getCurrentClass();
+      const students = getFilteredStudents(cls);
+      const modeKey = appState.settings.debateScoringMode || 'equal_10_10_10';
+      const spec = DEBATE_MODES[modeKey] || DEBATE_MODES.equal_10_10_10;
+      const focus = appState.settings.debateFocusArea || 'all';
+
+      const renderBtns = (stId, part, opts, curVal) => `<div class="flex flex-wrap justify-center gap-1">
+        ${opts.map(pt => `<button type="button" onclick="setDebatePartScore('${stId}','${part}',${pt})"
+          class="px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition ${Number(curVal) === pt ? 'bg-[#e11d74] text-white shadow-xs' : 'bg-pink-50/70 hover:bg-pink-100 text-rose-950 border border-pink-200'}">${pt}점</button>`).join('')}
+      </div>`;
+
+      box.innerHTML = `
+        <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-xs space-y-4">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">③ 프로젝트 2 : 토론 3개 영역 채점 (30점 만점 · 항상 짝수 합산)</h2>
+            <p class="text-xs text-rose-900/75 font-semibold mt-0.5">① 자료 조사 및 토론 개요서 + ② 실제 토론 참여 및 발언 + ③ 배심원 평가지 점수를 클릭 한 번으로 채점합니다.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
+            ${Object.entries(DEBATE_MODES).map(([k, v]) => `<button type="button" onclick="setDebateScoringMode('${k}')"
+              class="p-3 rounded-2xl border-2 text-left text-xs font-extrabold transition ${modeKey === k ? 'border-[#e11d74] bg-pink-50/70 text-[#291522]' : 'border-pink-100 bg-white text-rose-900/75'}">${v.label}</button>`).join('')}
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-extrabold text-rose-950">집중 채점 화면 필터:</span>
+              ${[['all', '전체 3개 영역 함께 보기'], ['outline', '① 자료 조사 및 토론 개요서만'], ['live', '② 실제 토론 참여 및 발언만'], ['jury', '③ 배심원 평가지만']].map(([k, lb]) =>
+                `<button type="button" onclick="setDebateFocusArea('${k}')" class="px-3 py-1.5 rounded-xl font-extrabold ${focus === k ? 'bg-[#e11d74] text-white' : 'bg-pink-50 text-rose-900'}">${lb}</button>`
+              ).join('')}
+            </div>
+            <button type="button" onclick="setAllStudentsDebateMax('all')" class="px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-extrabold">전원 3개 영역 만점 초기화</button>
+          </div>
+
+          <div class="overflow-x-auto border border-pink-200 rounded-2xl">
+            <table class="w-full text-left border-collapse min-w-[900px]">
+              <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
+                <tr>
+                  <th class="py-3 px-3 w-48">학번 · 이름</th>
+                  ${(focus === 'all' || focus === 'outline') ? `<th class="py-3 px-2 text-center">① 자료 조사 및 토론 개요서 (${spec.outlineMax}점)</th>` : ''}
+                  ${(focus === 'all' || focus === 'live') ? `<th class="py-3 px-2 text-center">② 실제 토론 참여 및 발언 (${spec.liveMax}점)</th>` : ''}
+                  ${(focus === 'all' || focus === 'jury') ? `<th class="py-3 px-2 text-center">③ 배심원 평가지 작성 (${spec.juryMax}점)</th>` : ''}
+                  <th class="py-3 px-3 w-44 text-center">토론 합계 (30점)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-pink-100 text-xs">
+                ${students.map(st => {
+                  const dScore = calcP2DebateScore(st);
+                  const p2Tot = calcProject2Total(st);
+                  return `<tr class="hover:bg-pink-50/30">
+                    <td class="py-2.5 px-3 font-extrabold">${escapeHtml(st.studentNo)} ${escapeHtml(st.name)}</td>
+                    ${(focus === 'all' || focus === 'outline') ? `<td class="py-2.5 px-2">${renderBtns(st.id, 'outline', spec.outlineOpts, st.debateParts.outline)}</td>` : ''}
+                    ${(focus === 'all' || focus === 'live') ? `<td class="py-2.5 px-2">${renderBtns(st.id, 'live', spec.liveOpts, st.debateParts.live)}</td>` : ''}
+                    ${(focus === 'all' || focus === 'jury') ? `<td class="py-2.5 px-2">${renderBtns(st.id, 'jury', spec.juryOpts, st.debateParts.jury)}</td>` : ''}
+                    <td class="py-2.5 px-3 text-center">
+                      <div class="text-base font-black text-[#e11d74]">${st.p2Penalty9 ? '9점(미부여)' : dScore + '점'}</div>
+                      <div class="text-[11px] text-rose-900/70 font-bold">(${st.debateParts.outline}+${st.debateParts.live}+${st.debateParts.jury}) · 프로젝트 2: ${p2Tot}/50점</div>
+                      <label class="inline-flex items-center gap-1 mt-1 text-[11px] font-bold text-rose-800 cursor-pointer">
+                        <input type="checkbox" ${st.p2Penalty9 ? 'checked' : ''} onchange="togglePenalty9('${st.id}','p2')" class="accent-[#e11d74]"> 기본점수 미부여(9점)
+                      </label>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // -------------------- 탭 ④ 프로젝트 2 : 단원평가 맞은 개수 환산 (20점) --------------------
+    function renderTabP2Exams(box) {
+      const cls = getCurrentClass();
+      const students = getFilteredStudents(cls);
+      const max1 = appState.settings.exam1MaxQ || 10;
+      const max2 = appState.settings.exam2MaxQ || 7;
+      const convMode = appState.settings.examConversionMode || 'total_count';
+      const c = appState.settings.examCountCutoffs;
+
+      box.innerHTML = `
+        <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-xs space-y-4">
+          <div>
+            <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">④ 프로젝트 2 : 1회차(${max1}문제) · 2회차(${max2}문제) 단원평가 맞은 개수 자동 환산 (20점 만점)</h2>
+            <p class="text-xs text-rose-900/75 font-semibold mt-0.5">맞은 개수만 숫자로 입력(<b>Enter / ↑ / ↓</b> 키로 다음 학생 연속 이동)하거나 숫자 버튼을 누르면 <b>20 · 16 · 12 · 8 · 4점</b>으로 자동 환산됩니다.</p>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <button type="button" onclick="setExamConversionMode('total_count')"
+              class="p-3 rounded-2xl border-2 text-left text-xs font-extrabold transition ${convMode === 'total_count' ? 'border-[#e11d74] bg-pink-50/70 text-[#291522]' : 'border-pink-100 bg-white text-rose-900/75'}">
+              ✅ 추천 방식 1 : 전체 ${max1 + max2}문항 합산 맞은 개수 기준 (${c.c20}~${max1 + max2}개:20점 / ${c.c16}~${c.c20 - 1}개:16점 / ${c.c12}~${c.c16 - 1}개:12점 / ${c.c8}~${c.c12 - 1}개:8점 / 0~${c.c8 - 1}개:4점)
+            </button>
+            <button type="button" onclick="setExamConversionMode('equal_ratio')"
+              class="p-3 rounded-2xl border-2 text-left text-xs font-extrabold transition ${convMode === 'equal_ratio' ? 'border-[#e11d74] bg-pink-50/70 text-[#291522]' : 'border-pink-100 bg-white text-rose-900/75'}">
+              ⚖️ 추천 방식 2 : 1회차 50% + 2회차 50% 동일 비중 평균 정답률 기준 (85%↑:20점 / 70%↑:16점 / 50%↑:12점 / 25%↑:8점 / 미만:4점)
+            </button>
+          </div>
+
+          <div class="overflow-x-auto border border-pink-200 rounded-2xl">
+            <table class="w-full text-left border-collapse min-w-[980px]">
+              <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
+                <tr>
+                  <th class="py-3 px-3 w-48">학번 · 이름</th>
+                  <th class="py-3 px-3 text-center">1회차 단원평가 맞은 개수 (${max1}문제)</th>
+                  <th class="py-3 px-3 text-center">2회차 단원평가 맞은 개수 (${max2}문제)</th>
+                  <th class="py-3 px-3 w-44 text-center">수동 보정</th>
+                  <th class="py-3 px-3 w-40 text-center">환산 점수 (20점)</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-pink-100 text-xs">
+                ${students.map((st, rIdx) => {
+                  const ex = calcP2ExamStats(st);
+                  return `<tr class="hover:bg-pink-50/30">
+                    <td class="py-2.5 px-3 font-extrabold">${escapeHtml(st.studentNo)} ${escapeHtml(st.name)}</td>
+                    <td class="py-2.5 px-3">
+                      <div class="flex flex-col items-center gap-1.5">
+                        <div class="flex items-center gap-1">
+                          <input type="number" min="0" max="${max1}" data-exam-col="exam1" data-row="${rIdx}"
+                            value="${escapeHtml(st.exam1)}"
+                            onkeydown="handleExamKeyNav(event,'exam1',${rIdx})"
+                            oninput="updateStudentExamCount('${st.id}','exam1',this.value,false)"
+                            onblur="renderActiveTab()"
+                            placeholder="0~${max1}"
+                            class="w-20 px-2.5 py-1.5 rounded-xl border-2 border-pink-300 text-center font-black text-sm focus:border-[#e11d74] focus:outline-none">
+                          <span class="font-bold text-rose-900/70">/ ${max1}개</span>
+                        </div>
+                        <div class="flex flex-wrap justify-center gap-0.5">
+                          ${Array.from({ length: max1 + 1 }, (_, n) => `<button type="button" onclick="updateStudentExamCount('${st.id}','exam1',${n},true)"
+                            class="w-6 h-6 rounded-md text-[11px] font-extrabold ${String(st.exam1) === String(n) ? 'bg-[#e11d74] text-white' : 'bg-pink-50 hover:bg-pink-100 text-rose-900'}">${n}</button>`).join('')}
+                        </div>
+                      </div>
+                    </td>
+                    <td class="py-2.5 px-3">
+                      <div class="flex flex-col items-center gap-1.5">
+                        <div class="flex items-center gap-1">
+                          <input type="number" min="0" max="${max2}" data-exam-col="exam2" data-row="${rIdx}"
+                            value="${escapeHtml(st.exam2)}"
+                            onkeydown="handleExamKeyNav(event,'exam2',${rIdx})"
+                            oninput="updateStudentExamCount('${st.id}','exam2',this.value,false)"
+                            onblur="renderActiveTab()"
+                            placeholder="0~${max2}"
+                            class="w-20 px-2.5 py-1.5 rounded-xl border-2 border-pink-300 text-center font-black text-sm focus:border-[#e11d74] focus:outline-none">
+                          <span class="font-bold text-rose-900/70">/ ${max2}개</span>
+                        </div>
+                        <div class="flex flex-wrap justify-center gap-0.5">
+                          ${Array.from({ length: max2 + 1 }, (_, n) => `<button type="button" onclick="updateStudentExamCount('${st.id}','exam2',${n},true)"
+                            class="w-6 h-6 rounded-md text-[11px] font-extrabold ${String(st.exam2) === String(n) ? 'bg-[#e11d74] text-white' : 'bg-pink-50 hover:bg-pink-100 text-rose-900'}">${n}</button>`).join('')}
+                        </div>
+                      </div>
+                    </td>
+                    <td class="py-2.5 px-3 text-center">
+                      <div class="flex flex-wrap justify-center gap-1">
+                        <button type="button" onclick="setStudentManualScore('${st.id}','examManualScore',null)"
+                          class="px-2 py-1 rounded-lg font-extrabold ${st.examManualScore === null ? 'bg-[#e11d74] text-white' : 'bg-pink-50 text-rose-900'}">자동</button>
+                        ${[20, 16, 12, 8, 4].map(pt => `<button type="button" onclick="setStudentManualScore('${st.id}','examManualScore',${pt})"
+                          class="px-2 py-1 rounded-lg font-extrabold ${st.examManualScore === pt ? 'bg-[#e11d74] text-white' : 'bg-slate-100 text-slate-700'}">${pt}</button>`).join('')}
+                      </div>
+                    </td>
+                    <td class="py-2.5 px-3 text-center" id="examScoreCell_${st.id}">
+                      <div class="text-base font-black text-[#e11d74]">${ex.finalScore}점</div>
+                      <div class="text-[11px] text-rose-900/70 font-bold">총 ${ex.totalCorrect}/${ex.totalMax}개 (${ex.pct}%)</div>
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // -------------------- 탭 ⑤ 최종 점수표 및 나이스(NEIS) 복사 (100점) --------------------
+    function renderTabSummary(box) {
+      const cls = getCurrentClass();
+      const students = getFilteredStudents(cls);
+      const allValid = cls.students.every(s => isValidPlanScore(calcProject1Total(s, cls.taskCount)) && isValidPlanScore(calcProject2Total(s)));
+
+      box.innerHTML = `
+        <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-xs space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">⑤ ${escapeHtml(cls.name)} 최종 점수표 및 나이스(NEIS) 일괄 복사</h2>
+                <span class="px-3 py-1 rounded-full text-xs font-extrabold ${allValid ? 'bg-emerald-100 text-emerald-900' : 'bg-rose-100 text-rose-800'}">
+                  ${allValid ? '✅ 평가계획서 배점(짝수/9점) 100% 일치 확인됨' : '⚠️ 배점 범위 확인 필요'}
+                </span>
+              </div>
+              <p class="text-xs text-rose-900/75 font-semibold mt-0.5">나이스 성적 입력 화면의 첫 번째 학생 칸을 클릭한 뒤 복사한 점수를 <b>Ctrl+V</b>로 붙여넣으세요.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="copyNeisColumn('p1')" class="px-3.5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs">📋 나이스용 프로젝트 1 (50점) 열 복사</button>
+              <button type="button" onclick="copyNeisColumn('p2')" class="px-3.5 py-2.5 rounded-xl bg-pink-600 hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs">📋 나이스용 프로젝트 2 (50점) 열 복사</button>
+              <button type="button" onclick="exportCsvReport('current')" class="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">📊 현재 반 엑셀(CSV) 저장</button>
+              <button type="button" onclick="exportCsvReport('all')" class="px-3 py-2.5 rounded-xl bg-white hover:bg-pink-50 text-rose-950 border border-pink-200 text-xs font-extrabold">📊 전체 학급 통합 엑셀 저장</button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto border border-pink-200 rounded-2xl">
+            <table class="w-full text-left border-collapse min-w-[1060px]">
+              <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
+                <tr>
+                  <th class="py-3 px-3 w-40">학번 · 이름</th>
+                  <th class="py-3 px-2 text-center">엔트리 미션<br>(30점)</th>
+                  <th class="py-3 px-2 text-center">수업 과제<br>(20점)</th>
+                  <th class="py-3 px-3 text-center bg-pink-100/70 text-[#e11d74]">가. 프로젝트 1<br>(50점 만점)</th>
+                  <th class="py-3 px-2 text-center">토론 3영역<br>(30점)</th>
+                  <th class="py-3 px-2 text-center">단원평가 1·2회<br>(20점)</th>
+                  <th class="py-3 px-3 text-center bg-pink-100/70 text-[#e11d74]">나. 프로젝트 2<br>(50점 만점)</th>
+                  <th class="py-3 px-3 text-center">총점<br>(100점)</th>
+                  <th class="py-3 px-3 w-64">나이스 세특 관찰 메모</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-pink-100 text-xs">
+                ${students.map(st => {
+                  const mSc = calcP1MissionScore(st);
+                  const tSc = calcP1TaskStats(st, cls.taskCount).finalScore;
+                  const p1 = calcProject1Total(st, cls.taskCount);
+                  const dSc = calcP2DebateScore(st);
+                  const ex = calcP2ExamStats(st);
+                  const p2 = calcProject2Total(st);
+                  return `<tr class="hover:bg-pink-50/30">
+                    <td class="py-2.5 px-3 font-extrabold">${escapeHtml(st.studentNo)} ${escapeHtml(st.name)} ${st.examType ? `<span class="px-1.5 py-0.5 rounded bg-pink-100 text-[#e11d74] text-[10px]">${st.examType}형</span>` : ''}</td>
+                    <td class="py-2.5 px-2 text-center font-bold">${mSc}점</td>
+                    <td class="py-2.5 px-2 text-center font-bold">${tSc}점</td>
+                    <td class="py-2.5 px-3 text-center bg-pink-50/60 text-sm font-black text-[#e11d74]">${p1}점</td>
+                    <td class="py-2.5 px-2 text-center font-bold">${dSc}점 <span class="text-[10px] text-rose-900/60">(${st.debateParts.outline}/${st.debateParts.live}/${st.debateParts.jury})</span></td>
+                    <td class="py-2.5 px-2 text-center font-bold">${ex.finalScore}점 <span class="text-[10px] text-rose-900/60">(${ex.totalCorrect}/${ex.totalMax}개)</span></td>
+                    <td class="py-2.5 px-3 text-center bg-pink-50/60 text-sm font-black text-[#e11d74]">${p2}점</td>
+                    <td class="py-2.5 px-3 text-center text-sm font-black text-rose-950">${p1 + p2}점</td>
+                    <td class="py-2.5 px-3">
+                      <input type="text" value="${escapeHtml(st.memo || '')}" oninput="updateStudentMemo('${st.id}',this.value)"
+                        placeholder="세특 참고 관찰 메모..."
+                        class="w-full px-2.5 py-1.5 rounded-xl border border-pink-200 bg-pink-50/20 focus:bg-white text-xs font-semibold">
+                    </td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    // =====================================================================
+    // 8. 채점 조작 이벤트 핸들러
+    // =====================================================================
+    function setP1ScoringMode(mode) { appState.settings.p1ScoringMode = mode; saveState(); renderActiveTab(); }
+    function setAllPaperAnswers(status) { getCurrentClass().students.forEach(s => { s.paperAnswer = status; }); saveState(); renderActiveTab(); }
+    function cyclePaperAnswer(id) {
+      const st = findStudent(id); if (!st) return;
+      const seq = ['complete', 'partial', 'none'];
+      st.paperAnswer = seq[(seq.indexOf(st.paperAnswer) + 1) % seq.length];
+      saveState(); renderActiveTab();
+    }
+    function cycleMissionStatus(id, mKey) {
+      const st = findStudent(id); if (!st) return;
+      const is6 = appState.settings.p1ScoringMode === 'entry_only_5' && (mKey === 'm2' || mKey === 'm3');
+      const seq = is6 ? ['complete', 'partial', 'basic', 'none'] : ['complete', 'partial', 'none'];
+      st.missions[mKey] = seq[(seq.indexOf(st.missions[mKey]) + 1) % seq.length];
+      st.missionManualScore = null;
+      saveState(); renderActiveTab();
+    }
+    function setStudentExamType(id, type) { const st = findStudent(id); if (st) { st.examType = type; saveState(); } }
+    function togglePenalty9(id, which) {
+      const st = findStudent(id); if (!st) return;
+      if (which === 'p1') st.p1Penalty9 = !st.p1Penalty9;
+      else st.p2Penalty9 = !st.p2Penalty9;
+      saveState(); renderActiveTab();
+    }
+    function changeClassTaskCount(delta) {
+      const cls = getCurrentClass();
+      const next = Math.max(1, Math.min(20, cls.taskCount + delta));
+      cls.taskCount = next;
+      cls.students.forEach(s => {
+        while (s.tasks.length < next) s.tasks.push('complete');
+        if (s.tasks.length > next) s.tasks = s.tasks.slice(0, next);
+      });
+      if (selectedTaskUploadIndex >= next) selectedTaskUploadIndex = 0;
+      saveState(); renderActiveTab();
+    }
+    function setSelectedTaskUploadIdx(v) { selectedTaskUploadIndex = Number(v) || 0; }
+    function setAllStudentsTasksComplete() {
+      const cls = getCurrentClass();
+      cls.students.forEach(s => { s.tasks = Array.from({ length: cls.taskCount }, () => 'complete'); s.taskManualScore = null; });
+      saveState(); renderActiveTab(); showToast('현재 반 전원을 전체 완성으로 설정했습니다.', '✅');
+    }
+    function cycleStudentTask(id, idx) {
+      const st = findStudent(id); if (!st) return;
+      const seq = ['complete', 'incomplete', 'missing'];
+      st.tasks[idx] = seq[(seq.indexOf(st.tasks[idx]) + 1) % seq.length];
+      st.taskManualScore = null;
+      saveState(); renderActiveTab();
+    }
+    function setAllTasksForOneStudent(id, status) {
+      const cls = getCurrentClass(); const st = findStudent(id); if (!st) return;
+      st.tasks = Array.from({ length: cls.taskCount }, () => status);
+      st.taskManualScore = null;
+      saveState(); renderActiveTab();
+    }
+    function setStudentManualScore(id, field, val) {
+      const st = findStudent(id); if (!st) return;
+      st[field] = val;
+      saveState(); renderActiveTab();
+    }
+    function setDebateScoringMode(mode) {
+      appState.settings.debateScoringMode = mode;
+      const spec = DEBATE_MODES[mode];
+      appState.classes.forEach(c => c.students.forEach(s => {
+        if (!spec.outlineOpts.includes(s.debateParts.outline)) s.debateParts.outline = spec.outlineMax;
+        if (!spec.liveOpts.includes(s.debateParts.live)) s.debateParts.live = spec.liveMax;
+        if (!spec.juryOpts.includes(s.debateParts.jury)) s.debateParts.jury = spec.juryMax;
+      }));
+      saveState(); renderActiveTab();
+    }
+    function setDebateFocusArea(area) { appState.settings.debateFocusArea = area; renderActiveTab(); }
+    function setDebatePartScore(id, part, val) {
+      const st = findStudent(id); if (!st) return;
+      st.debateParts[part] = Number(val);
+      saveState(); renderActiveTab();
+    }
+    function setAllStudentsDebateMax() {
+      const spec = DEBATE_MODES[appState.settings.debateScoringMode] || DEBATE_MODES.equal_10_10_10;
+      getCurrentClass().students.forEach(s => { s.debateParts = { outline: spec.outlineMax, live: spec.liveMax, jury: spec.juryMax }; });
+      saveState(); renderActiveTab();
+    }
+    function setExamConversionMode(mode) { appState.settings.examConversionMode = mode; saveState(); renderActiveTab(); }
+    function updateStudentExamCount(id, which, rawVal, rerender) {
+      const st = findStudent(id); if (!st) return;
+      const maxQ = which === 'exam1' ? (appState.settings.exam1MaxQ || 10) : (appState.settings.exam2MaxQ || 7);
+      if (rawVal === '' || rawVal === null) st[which] = '';
+      else st[which] = Math.max(0, Math.min(maxQ, parseInt(rawVal, 10) || 0));
+      saveState();
+      if (rerender) renderActiveTab();
+      else {
+        const cell = document.getElementById(`examScoreCell_${id}`);
+        if (cell) {
+          const ex = calcP2ExamStats(st);
+          cell.innerHTML = `<div class="text-base font-black text-[#e11d74]">${ex.finalScore}점</div><div class="text-[11px] text-rose-900/70 font-bold">총 ${ex.totalCorrect}/${ex.totalMax}개 (${ex.pct}%)</div>`;
+        }
+      }
+    }
+    function handleExamKeyNav(e, col, rowIdx) {
+      if (e.key === 'Enter' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        document.querySelector(`input[data-exam-col="${col}"][data-row="${rowIdx + 1}"]`)?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        document.querySelector(`input[data-exam-col="${col}"][data-row="${rowIdx - 1}"]`)?.focus();
+      }
+    }
+    function updateStudentBasicField(id, field, val) {
+      const st = findStudent(id); if (!st) return;
+      st[field] = val;
+      saveState();
+    }
+    function updateStudentMemo(id, val) {
+      const st = findStudent(id); if (!st) return;
+      st.memo = val;
+      saveState();
+    }
+
+    // =====================================================================
+    // 9. 명단 자동 반 분류 · 개별 수정 · 학급 관리 · 상세 리포트 모달
+    // =====================================================================
+    function closeModal(id) { document.getElementById(id)?.classList.add('hidden'); }
+    function openAutoSplitRosterModal() { document.getElementById('rosterAutoModal').classList.remove('hidden'); }
+
+    async function handleRosterFileImport(e) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const lines = [];
+      for (const f of files) {
+        if (/\.(xlsx|xls)$/i.test(f.name) && window.XLSX) {
+          const wb = window.XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          wb.SheetNames.forEach(sn => {
+            const rows = window.XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
+            rows.forEach(r => {
+              const joined = r.map(x => String(x).trim()).filter(Boolean).join(' ');
+              if (joined && !/학번|성명|이름/.test(joined)) lines.push(joined);
+            });
+          });
+        } else if (/\.(csv|txt)$/i.test(f.name)) {
+          const buf = await f.arrayBuffer();
+          let txt = new TextDecoder('utf-8').decode(buf);
+          if (txt.includes('\uFFFD')) txt = new TextDecoder('euc-kr').decode(buf);
+          txt.split(/\r?\n/).forEach(l => {
+            const cleaned = l.replace(/[,;\t]+/g, ' ').trim();
+            if (cleaned && !/학번|성명|이름/.test(cleaned)) lines.push(cleaned);
+          });
+        } else if (/\.(ent|zip)$/i.test(f.name)) {
+          const ents = await extractEntEntriesFromFiles([f]);
+          ents.forEach(en => lines.push(en.name.replace(/\.ent$/i, '')));
+        }
+      }
+      const ta = document.getElementById('autoRosterTextarea');
+      ta.value = (ta.value ? ta.value + '\n' : '') + lines.join('\n');
+      e.target.value = '';
+      showToast(`${lines.length}줄의 명단 정보를 읽어왔습니다. 아래 [반별로 자동 나누어 저장하기]를 눌러주세요!`, '📂');
+    }
+
+    function detectClassNoFromStudentNo(noStr) {
+      const d = String(noStr || '').replace(/\D/g, '');
+      if (d.length === 5) return parseInt(d.slice(1, 3), 10) || null; // 10205 -> 2반
+      if (d.length === 4) return parseInt(d.slice(1, 2), 10) || null; // 1312 -> 3반
+      return null;
+    }
+
+    function ensureClassForNumber(clsNum) {
+      if (!clsNum || clsNum < 1 || clsNum > 20) return getCurrentClass();
+      let target = appState.classes.find(c => {
+        const m = c.name.match(/(\d+)\s*반/);
+        return m && parseInt(m[1], 10) === clsNum;
+      });
+      if (!target) {
+        target = { id: 'cls_' + Date.now().toString(36) + '_' + clsNum, name: `1학년 ${clsNum}반`, taskCount: 5, students: [] };
+        appState.classes.push(target);
+      }
+      return target;
+    }
+
+    function applyAutoSplitRoster() {
+      const raw = document.getElementById('autoRosterTextarea').value || '';
+      const clearSamples = document.getElementById('replaceSampleOnImportChk').checked;
+      if (!raw.trim()) return showToast('학번이나 명단을 입력해 주세요.', '⚠️');
+
+      if (clearSamples) {
+        appState.classes.forEach(c => { c.students = c.students.filter(s => !isUntouchedSampleStudent(s)); });
+      }
+
+      const items = [];
+      raw.split(/\r?\n/).forEach(line => {
+        const t = line.trim();
+        if (!t) return;
+        const rangeM = t.match(/(\d{4,5})\s*[~\-]\s*(\d{1,5})/);
+        if (rangeM) {
+          const start = parseInt(rangeM[1], 10);
+          let endRaw = rangeM[2];
+          let end = endRaw.length < rangeM[1].length
+            ? parseInt(rangeM[1].slice(0, rangeM[1].length - endRaw.length) + endRaw, 10)
+            : parseInt(endRaw, 10);
+          for (let n = start; n <= end && (n - start) < 60; n++) items.push({ studentNo: String(n), name: '' });
+          return;
+        }
+        const m = t.match(/(\d{4,5})\s*([가-힣a-zA-Z]*)/);
+        if (m) {
+          items.push({ studentNo: m[1], name: m[2] || '' });
+        } else {
+          const parts = t.split(/\s+/);
+          if (/^\d{1,2}$/.test(parts[0])) items.push({ studentNo: parts[0], name: parts.slice(1).join(' ') });
+          else items.push({ studentNo: '', name: t });
+        }
+      });
+
+      let added = 0, updated = 0;
+      items.forEach(it => {
+        const clsNum = detectClassNoFromStudentNo(it.studentNo);
+        const targetCls = clsNum ? ensureClassForNumber(clsNum) : getCurrentClass();
+        const exist = it.studentNo ? targetCls.students.find(s => s.studentNo === it.studentNo) : null;
+        if (exist) {
+          if (it.name) exist.name = it.name;
+          updated++;
+        } else {
+          targetCls.students.push(createStudent(it.studentNo, it.name, targetCls.taskCount));
+          added++;
+        }
+      });
+
+      appState.classes.forEach(c => c.students.sort((a, b) => String(a.studentNo).localeCompare(String(b.studentNo), 'ko', { numeric: true })));
+      document.getElementById('autoRosterTextarea').value = '';
+      closeModal('rosterAutoModal');
+      saveState();
+      renderAll();
+      showToast(`반 자동 분류 완료! (신규 ${added}명 등록, 기존 ${updated}명 갱신)`, '🪄');
+    }
+
+    function openCurrentClassEditModal() {
+      renderClassEditTable();
+      document.getElementById('classRosterEditModal').classList.remove('hidden');
+    }
+
+    function renderClassEditTable() {
+      const cls = getCurrentClass();
+      document.getElementById('editModalClassName').textContent = cls.name;
+      const tbody = document.getElementById('classRosterEditTbody');
+      tbody.innerHTML = cls.students.map((st, idx) => `
+        <tr>
+          <td class="py-2 px-3 text-center font-extrabold text-rose-900/70">${idx + 1}</td>
+          <td class="py-2 px-3">
+            <input type="text" value="${escapeHtml(st.studentNo)}" oninput="updateStudentBasicField('${st.id}','studentNo',this.value); renderActiveTab();"
+              class="w-full px-2.5 py-1.5 rounded-xl border border-pink-200 font-extrabold">
+          </td>
+          <td class="py-2 px-3">
+            <input type="text" value="${escapeHtml(st.name)}" oninput="updateStudentBasicField('${st.id}','name',this.value); renderActiveTab();"
+              class="w-full px-2.5 py-1.5 rounded-xl border border-pink-200 font-extrabold">
+          </td>
+          <td class="py-2 px-3 text-center space-x-1">
+            <button type="button" onclick="moveStudentRow(${idx},-1)" class="px-2 py-1 rounded-lg bg-pink-50 font-bold">▲</button>
+            <button type="button" onclick="moveStudentRow(${idx},1)" class="px-2 py-1 rounded-lg bg-pink-50 font-bold">▼</button>
+            <button type="button" onclick="deleteStudentById('${st.id}')" class="px-2 py-1 rounded-lg bg-rose-100 text-rose-700 font-extrabold">삭제</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function moveStudentRow(idx, dir) {
+      const list = getCurrentClass().students;
+      const target = idx + dir;
+      if (target < 0 || target >= list.length) return;
+      [list[idx], list[target]] = [list[target], list[idx]];
+      saveState(); renderClassEditTable(); renderActiveTab();
+    }
+
+    function deleteStudentById(id) {
+      const cls = getCurrentClass();
+      cls.students = cls.students.filter(s => s.id !== id);
+      saveState(); renderClassEditTable(); renderAll();
+    }
+
+    function sortCurrentClassByStudentNo() {
+      getCurrentClass().students.sort((a, b) => String(a.studentNo).localeCompare(String(b.studentNo), 'ko', { numeric: true }));
+      saveState(); renderClassEditTable(); renderActiveTab();
+    }
+
+    function convertShortNoToFiveDigit() {
+      const cls = getCurrentClass();
+      const m = cls.name.match(/(\d+)\s*학년\s*(\d+)\s*반/) || [null, '1', (cls.name.match(/(\d+)\s*반/) || [null, '1'])[1]];
+      const g = m[1] || '1';
+      const c = String(m[2] || '1').padStart(2, '0');
+      cls.students.forEach((s, i) => {
+        const d = String(s.studentNo || '').replace(/\D/g, '');
+        if (d.length <= 2) s.studentNo = `${g}${c}${String(d || (i + 1)).padStart(2, '0')}`;
+      });
+      saveState(); renderClassEditTable(); renderActiveTab();
+    }
+
+    function clearCurrentClassUntouchedSamples() {
+      const cls = getCurrentClass();
+      cls.students = cls.students.filter(s => !isUntouchedSampleStudent(s));
+      saveState(); renderClassEditTable(); renderAll();
+    }
+
+    function addSingleStudentInEditModal() {
+      const cls = getCurrentClass();
+      cls.students.push(createStudent('', '', cls.taskCount));
+      saveState(); renderClassEditTable(); renderAll();
+    }
+
+    function addSingleStudentQuick() {
+      const cls = getCurrentClass();
+      cls.students.push(createStudent('', '새 학생', cls.taskCount));
+      saveState(); renderAll();
+      showToast('맨 아래에 새 학생 줄을 추가했습니다.', '➕');
+    }
+
+    function openClassManageModal() {
+      renderClassManageList();
+      document.getElementById('classManageModal').classList.remove('hidden');
+    }
+
+    function renderClassManageList() {
+      document.getElementById('classManageList').innerHTML = appState.classes.map(c => `
+        <div class="flex items-center gap-2 bg-pink-50/50 p-2.5 rounded-2xl border border-pink-200">
+          <input type="text" value="${escapeHtml(c.name)}" oninput="renameClassItem('${c.id}',this.value)"
+            class="flex-1 px-3 py-1.5 rounded-xl border border-pink-200 bg-white text-xs font-extrabold">
+          <span class="text-xs font-bold text-rose-900/70">${c.students.length}명</span>
+          ${appState.classes.length > 1 ? `<button type="button" onclick="deleteClassItem('${c.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-100 text-rose-700 text-xs font-extrabold">삭제</button>` : ''}
+        </div>`).join('');
+    }
+
+    function addNewClassTab() {
+      const n = appState.classes.length + 1;
+      appState.classes.push({ id: 'cls_' + Date.now().toString(36), name: `1학년 ${n}반`, taskCount: 5, students: [] });
+      saveState(); renderClassManageList(); renderAll();
+    }
+
+    function renameClassItem(id, val) {
+      const c = appState.classes.find(x => x.id === id);
+      if (c) { c.name = val; saveState(); renderClassTabs(); }
+    }
+
+    function deleteClassItem(id) {
+      if (appState.classes.length <= 1) return;
+      appState.classes = appState.classes.filter(c => c.id !== id);
+      if (!appState.classes.some(c => c.id === appState.activeClassId)) appState.activeClassId = appState.classes[0].id;
+      saveState(); renderClassManageList(); renderAll();
+    }
+
+    function openSettingsModal() {
+      const s = appState.settings;
+      document.getElementById('setTaskCut20').value = s.taskCutoffs.c20;
+      document.getElementById('setTaskCut16').value = s.taskCutoffs.c16;
+      document.getElementById('setTaskCut12').value = s.taskCutoffs.c12;
+      document.getElementById('setTaskCut8').value = s.taskCutoffs.c8;
+      document.getElementById('setExam1MaxQ').value = s.exam1MaxQ;
+      document.getElementById('setExam2MaxQ').value = s.exam2MaxQ;
+      document.getElementById('setExamCnt20').value = s.examCountCutoffs.c20;
+      document.getElementById('setExamCnt16').value = s.examCountCutoffs.c16;
+      document.getElementById('setExamCnt12').value = s.examCountCutoffs.c12;
+      document.getElementById('setExamCnt8').value = s.examCountCutoffs.c8;
+      document.getElementById('settingsModal').classList.remove('hidden');
+    }
+
+    function saveSettingsFromModal() {
+      const s = appState.settings;
+      s.taskCutoffs = {
+        c20: Number(document.getElementById('setTaskCut20').value) || 85,
+        c16: Number(document.getElementById('setTaskCut16').value) || 70,
+        c12: Number(document.getElementById('setTaskCut12').value) || 50,
+        c8:  Number(document.getElementById('setTaskCut8').value) || 25
+      };
+      s.exam1MaxQ = Math.max(1, Number(document.getElementById('setExam1MaxQ').value) || 10);
+      s.exam2MaxQ = Math.max(1, Number(document.getElementById('setExam2MaxQ').value) || 7);
+      s.examCountCutoffs = {
+        c20: Number(document.getElementById('setExamCnt20').value) || 15,
+        c16: Number(document.getElementById('setExamCnt16').value) || 12,
+        c12: Number(document.getElementById('setExamCnt12').value) || 9,
+        c8:  Number(document.getElementById('setExamCnt8').value) || 5
+      };
+      closeModal('settingsModal');
+      saveState();
+      renderActiveTab();
+      showToast('배점 및 환산 기준을 저장하고 전체 점수를 재계산했습니다!', '⚙️');
+    }
+
+    function openStudentReportModal(id) {
+      const st = findStudent(id);
+      if (!st || !st.analysisReport) return;
+      const r = st.analysisReport;
+      document.getElementById('reportModalTitle').textContent = `🔎 ${st.studentNo} ${st.name} — 엔트리 작품 분석 리포트`;
+      const labels = {
+        m1: '미션 1 (디버깅·변수 : 곱셈 오류 수정)',
+        m2: '미션 2 (논리연산·선택 구조 : 그리고 + 할인/추가요금)',
+        m3: '미션 3 (중첩 제어 구조 : 종료 입력까지 반복)',
+        m4: '미션 4 (리스트·변수 : 내역 추가 및 합계 말하기)',
+        m5: '미션 5 (함수 : 함수 정의 및 메인 코드 호출)'
+      };
+      const badgeMap = {
+        complete: '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-xs">완료</span>',
+        partial:  '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold text-xs">부분 달성</span>',
+        none:     '<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-extrabold text-xs">미해결</span>'
+      };
+      document.getElementById('reportModalBody').innerHTML = `
+        <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold">
+          <span>판별 유형: <b class="text-[#e11d74]">${escapeHtml(r.typeLabel)}</b></span>
+          <span>전체 블록 ${r.totalBlocks}개 (시작 연결 블록 ${r.connectedCount}개)</span>
+        </div>
+        <div class="space-y-2">
+          ${['m1', 'm2', 'm3', 'm4', 'm5'].map(k => `
+            <div class="border border-pink-200 rounded-2xl p-3 space-y-1">
+              <div class="flex items-center justify-between">${badgeMap[st.missions[k]] || badgeMap.none}<span class="font-extrabold text-rose-950 text-xs">${labels[k]}</span></div>
+              <p class="text-xs text-rose-900/85 font-semibold">${escapeHtml(r.reasons?.[k] || '')}</p>
+            </div>`).join('')}
+        </div>`;
+      document.getElementById('reportModal').classList.remove('hidden');
+    }
+
+    // =====================================================================
+    // 10. 나이스 복사 · 엑셀(CSV) 내보내기 · 백업 · 깨끗한 깃허브 코드 추출
+    // =====================================================================
+    function copyToClipboard(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+
+    function copyNeisColumn(which) {
+      const cls = getCurrentClass();
+      const lines = cls.students.map(s => which === 'p1' ? calcProject1Total(s, cls.taskCount) : calcProject2Total(s));
+      copyToClipboard(lines.join('\n'));
+      showToast(`${cls.name} ${which === 'p1' ? '프로젝트 1' : '프로젝트 2'} 점수 ${lines.length}명분을 복사했습니다! 나이스에 Ctrl+V로 붙여넣으세요.`, '📋');
+    }
+
+    function exportCsvReport(scope) {
+      const targetClasses = scope === 'all' ? appState.classes : [getCurrentClass()];
+      const rows = [['학급', '학번', '이름', '유형', '엔트리 미션(30)', '수업 과제(20)', '프로젝트 1 합계(50)', '토론 개요서', '실제 토론', '배심원 평가지', '토론 합계(30)', '1회차 맞은개수', '2회차 맞은개수', '단원평가 환산(20)', '프로젝트 2 합계(50)', '총점(100)', '세특 관찰 메모']];
+      targetClasses.forEach(c => {
+        c.students.forEach(s => {
+          const mSc = calcP1MissionScore(s);
+          const tSc = calcP1TaskStats(s, c.taskCount).finalScore;
+          const p1 = calcProject1Total(s, c.taskCount);
+          const dSc = calcP2DebateScore(s);
+          const ex = calcP2ExamStats(s);
+          const p2 = calcProject2Total(s);
+          rows.push([c.name, s.studentNo, s.name, s.examType || '', mSc, tSc, p1, s.debateParts.outline, s.debateParts.live, s.debateParts.jury, dSc, s.exam1, s.exam2, ex.finalScore, p2, p1 + p2, s.memo || '']);
+        });
+      });
+      const csv = '\uFEFF' + rows.map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `1학년정보_수행평가채점표_${scope === 'all' ? '전체학급' : getCurrentClass().name}.csv`;
+      a.click();
+    }
+
+    function exportBackupJson() {
+      const blob = new Blob([JSON.stringify(appState, null, 2)], { type: 'application/json;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `정보수행평가_백업_${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      showToast('백업 파일(.json)을 저장했습니다.', '💾');
+    }
+
+    async function importBackupJson(e) {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const parsed = JSON.parse(await f.text());
+        appState = normalizeState(parsed);
+        saveState();
+        renderAll();
+        showToast('백업 데이터를 성공적으로 불러왔습니다!', '📂');
+      } catch (err) {
+        showToast('올바른 백업 JSON 파일이 아닙니다.', '⚠️');
+      }
+      e.target.value = '';
+    }
+
+    function buildCleanStandaloneHtml() {
+      const clone = document.documentElement.cloneNode(true);
+      clone.querySelectorAll('script, style, link').forEach(el => {
+        if (el.getAttribute('data-app-own') !== '1') el.remove();
+      });
+      const cb = clone.querySelector('body');
+      if (cb) {
+        Array.from(cb.childNodes).forEach(n => {
+          if (n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0) n.textContent = '';
+        });
+      }
+      ['classTabList', 'stepTabBar', 'activeTabContainer', 'classRosterEditTbody', 'classManageList', 'reportModalBody'].forEach(id => {
+        const el = clone.querySelector('#' + id);
+        if (el) el.innerHTML = '';
+      });
+      ['rosterAutoModal', 'classRosterEditModal', 'classManageModal', 'settingsModal', 'reportModal', 'toastBox', 'unlockFormPanel', 'setupVaultFormPanel', 'unlockErrorBox', 'setupFeedbackBox', 'manualSyncNowBtn', 'lockNowBtn'].forEach(id => {
+        clone.querySelector('#' + id)?.classList.add('hidden');
+      });
+      clone.querySelector('#lockScreenOverlay')?.classList.remove('hidden');
+      ['unlockPasswordInput', 'setupGhTokenInput', 'setupPw1Input', 'setupPw2Input', 'studentSearchInput', 'autoRosterTextarea'].forEach(id => {
+        const el = clone.querySelector('#' + id);
+        if (el) { el.value = ''; el.setAttribute('value', ''); }
+      });
+      // 암호화된 금고(AES-256 암호문)가 있으면 함께 내장하여 gist 전용 토큰에서도 100% 작동 보장
+      const vaultSlot = clone.querySelector('#embeddedEncryptedVault');
+      if (vaultSlot) vaultSlot.textContent = activeVaultCipher ? JSON.stringify(activeVaultCipher) : 'null';
+
+      return '<!DOCTYPE html>\n' + clone.outerHTML;
+    }
+
+    function copyCleanHtmlForGithub() {
+      copyToClipboard(buildCleanStandaloneHtml());
+      showToast('깨끗한 깃허브용 index.html 전체 코드를 복사했습니다! 깃허브 index.html 편집창에 붙여넣고 Commit 하세요.', '📋');
+    }
+
+    function downloadIndexHtmlForGithub() {
+      const blob = new Blob([buildCleanStandaloneHtml()], { type: 'text/html;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'index.html';
+      a.click();
+      showToast('깨끗한 index.html 파일을 저장했습니다!', '📥');
+    }
+
+    function showToast(msg, icon = '✅') {
+      const box = document.getElementById('toastBox');
+      document.getElementById('toastIcon').textContent = icon;
+      document.getElementById('toastText').textContent = msg;
+      box.classList.remove('hidden');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => box.classList.add('hidden'), 4000);
+    }
+
+    // 초기화 즉시 실행
+    appState = createDefaultState();
+    renderAll();
+    updateSaveStatusUI();
+    initLockAndVaultFlow();
+  </script>
+
+  <!-- 미리보기 환경 내장 클라우드(Firestore) 보조 연동 모듈 (깃허브 배포 시에는 비활성·무시됨) -->
+  <script type="module" data-app-own="1">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    (async () => {
+      if (typeof __firebase_config === 'undefined' || !__firebase_config) return;
+      try {
+        const app = initializeApp(JSON.parse(__firebase_config));
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+        const user = auth.currentUser;
+        if (!user) return;
+
+        window.previewFirestoreConnected = true;
+        const stateRef = doc(db, 'artifacts', appId, 'users', user.uid, 'gradingData', 'mainState');
+
+        window.pushStateToPreviewFirestore = async (st) => {
+          if (!auth.currentUser) return;
+          try { await setDoc(stateRef, { payload: JSON.stringify(st), updatedAt: st.updatedAt || Date.now() }); } catch (e) {}
+        };
+
+        onSnapshot(stateRef, (snap) => {
+          if (!snap.exists()) return;
+          try {
+            const data = snap.data();
+            const parsed = JSON.parse(data.payload);
+            if (parsed && (Number(parsed.updatedAt) || 0) > (Number(window.appState?.updatedAt) || 0)) {
+              window.appState = normalizeState(parsed);
+              renderAll();
+              updateSaveStatusUI();
+            }
+          } catch (e) {}
+        }, (err) => console.warn(err));
+
+        updateSaveStatusUI();
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

@@ -1,14 +1,13 @@
 <!DOCTYPE html>
-<html lang="ko">
-<head>
+<html lang="ko"><head>
   <meta charset="UTF-8" data-app-own="1">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" data-app-own="1">
   <title data-app-own="1">1학년 정보 수행평가 통합 채점 시스템</title>
   <script src="https://cdn.tailwindcss.com" data-app-own="1"></script>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css" data-app-own="1">
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js" data-app-own="1"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" data-app-own="1"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" data-app-own="1"></script>
+  <script defer="" src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js" data-app-own="1" crossorigin="anonymous"></script>
+  <script defer="" src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js" data-app-own="1" crossorigin="anonymous"></script>
+  <script defer="" src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" data-app-own="1" crossorigin="anonymous"></script>
 
   <style id="appCustomStyle" data-app-own="1">
     body {
@@ -41,7 +40,7 @@
         </div>
         <div>
           <h1 class="text-lg sm:text-xl font-extrabold text-[#291522]">1학년 정보 수행평가 채점 시스템</h1>
-          <p id="lockSubtitle" class="text-xs text-rose-900/75 font-semibold mt-0.5">깃허브 암호화 금고를 확인하고 있습니다...</p>
+          <p id="lockSubtitle" class="text-xs text-rose-900/75 font-semibold mt-0.5">최초 1회 비밀번호와 GitHub 토큰을 설정하면 어디서든 링크 하나로 연동됩니다.</p>
         </div>
       </div>
 
@@ -53,13 +52,10 @@
         </div>
         <div class="space-y-1.5">
           <label class="block text-xs font-extrabold text-rose-950">접속 비밀번호 입력</label>
-          <input type="password" id="unlockPasswordInput" autocomplete="current-password"
-            placeholder="비밀번호를 입력하고 Enter 키를 누르세요"
-            class="w-full px-4 py-3 rounded-2xl border-2 border-pink-300 bg-pink-50/30 text-sm font-extrabold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+          <input type="password" id="unlockPasswordInput" autocomplete="current-password" placeholder="비밀번호를 입력하고 Enter 키를 누르세요" class="w-full px-4 py-3 rounded-2xl border-2 border-pink-300 bg-pink-50/30 text-sm font-extrabold focus:bg-white focus:border-[#e11d74] focus:outline-none" value="">
         </div>
         <div id="unlockErrorBox" class="hidden rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs font-extrabold text-rose-700"></div>
-        <button type="submit" id="unlockSubmitBtn"
-          class="w-full py-3.5 rounded-2xl bg-[#e11d74] hover:bg-pink-700 text-white text-sm font-extrabold shadow-sm transition">
+        <button type="submit" id="unlockSubmitBtn" class="w-full py-3.5 rounded-2xl bg-[#e11d74] hover:bg-pink-700 text-white text-sm font-extrabold shadow-sm transition">
           🔓 잠금 해제 및 저장된 채점 데이터 불러오기
         </button>
         <div class="flex items-center justify-between pt-1 text-[11px] font-bold text-rose-900/70">
@@ -73,7 +69,7 @@
       </form>
 
       <!-- 상태 B: 최초 1회 비밀번호 + GitHub 토큰 설정 화면 -->
-      <form id="setupVaultFormPanel" onsubmit="setupPasswordAndConnectGithub(event)" class="hidden space-y-3.5">
+      <form id="setupVaultFormPanel" onsubmit="setupPasswordAndConnectGithub(event)" class="space-y-3.5 hidden">
         <div class="bg-pink-50/80 border border-pink-200 rounded-2xl p-3.5 text-xs text-rose-950 font-semibold leading-relaxed space-y-1.5">
           <div class="font-extrabold text-[#e11d74] text-sm">🔐 최초 1회 설정 : 비밀번호 잠금 + 모든 브라우저 자동 동기화</div>
           <p>파이어베이스 없이 <b>깃허브만으로</b> 크롬 · 엣지 · 다른 PC 어디서든 링크만 열면 데이터가 유지되도록 비밀번호로 암호화된 금고(<code class="bg-pink-100 px-1 rounded">auth-vault.json</code>)를 저장소에 자동 생성합니다.</p>
@@ -82,35 +78,28 @@
         <div class="bg-white border border-pink-200 rounded-2xl p-3.5 space-y-2 text-xs">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="font-extrabold text-rose-950">1단계. 토큰 발급 (반드시 <code class="bg-pink-100 px-1 rounded">repo</code> + <code class="bg-pink-100 px-1 rounded">gist</code> 체크)</span>
-            <a href="https://github.com/settings/tokens/new?description=Shinhyun_Grading_Encrypted_Vault&scopes=repo,gist"
-               target="_blank" rel="noopener noreferrer"
-               class="px-3 py-1.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shrink-0">
+            <a href="https://github.com/settings/tokens/new?description=Shinhyun_Grading_Encrypted_Vault&amp;scopes=repo,gist" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shrink-0">
               🔑 토큰 1클릭 발급 열기
             </a>
           </div>
-          <input type="password" id="setupGhTokenInput" placeholder="발급받은 ghp_... 토큰을 여기에 붙여넣으세요"
-            class="w-full px-3.5 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+          <input type="password" id="setupGhTokenInput" placeholder="발급받은 ghp_... 토큰을 여기에 붙여넣으세요" class="w-full px-3.5 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none" value="">
         </div>
 
         <div class="bg-white border border-pink-200 rounded-2xl p-3.5 space-y-2 text-xs">
           <label class="block font-extrabold text-rose-950">2단계. 사이트 열 때 사용할 비밀번호 설정 (4자 이상)</label>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input type="password" id="setupPw1Input" placeholder="사용할 비밀번호 입력"
-              class="w-full px-3 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
-            <input type="password" id="setupPw2Input" placeholder="비밀번호 한 번 더 입력"
-              class="w-full px-3 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+            <input type="password" id="setupPw1Input" placeholder="사용할 비밀번호 입력" class="w-full px-3 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none" value="">
+            <input type="password" id="setupPw2Input" placeholder="비밀번호 한 번 더 입력" class="w-full px-3 py-2.5 rounded-xl border-2 border-pink-200 bg-pink-50/30 font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none" value="">
           </div>
           <div class="flex items-center gap-2 pt-1">
             <span class="text-[11px] font-bold text-rose-900/75 shrink-0">깃허브 저장소 경로:</span>
-            <input type="text" id="setupRepoPathInput" placeholder="예: yewon9594-lgtm/cowjacowja"
-              class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 text-xs font-bold">
+            <input type="text" id="setupRepoPathInput" placeholder="예: yewon9594-lgtm/cowjacowja" class="w-full px-2.5 py-1.5 rounded-lg border border-pink-200 text-xs font-bold">
           </div>
         </div>
 
         <div id="setupFeedbackBox" class="hidden rounded-xl p-3 text-xs font-extrabold leading-relaxed border"></div>
 
-        <button type="submit" id="setupSubmitBtn"
-          class="w-full py-3 rounded-2xl bg-[#e11d74] hover:bg-pink-700 text-white text-sm font-extrabold shadow-sm transition">
+        <button type="submit" id="setupSubmitBtn" class="w-full py-3 rounded-2xl bg-[#e11d74] hover:bg-pink-700 text-white text-sm font-extrabold shadow-sm transition">
           🔒 비밀번호 설정 및 모든 브라우저 영구 연동하기
         </button>
 
@@ -136,16 +125,11 @@
         <div>
           <div class="flex flex-wrap items-center gap-2">
             <h1 class="text-base sm:text-xl font-extrabold text-[#291522]">1학년 정보 수행평가 통합 채점 시스템</h1>
-            <button type="button" onclick="openVaultSetupModal()" id="saveStatusBadge"
-              class="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-extrabold transition cursor-pointer">
-              🟠 연동 확인 중...
-            </button>
-            <button type="button" onclick="manualSyncNow()" id="manualSyncNowBtn"
-              class="hidden px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition">
+            <button type="button" onclick="openVaultSetupModal()" id="saveStatusBadge" class="px-2.5 py-1 rounded-full bg-sky-100 hover:bg-sky-200 text-sky-900 border border-sky-300 text-xs font-extrabold transition cursor-pointer">🔵 미리보기 클라우드 저장됨 (12:26:11) — github.io 연동은 클릭</button>
+            <button type="button" onclick="manualSyncNow()" id="manualSyncNowBtn" class="hidden px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold transition">
               🔄 최신 동기화
             </button>
-            <button type="button" onclick="lockNow()" id="lockNowBtn"
-              class="hidden px-2.5 py-1 rounded-full bg-rose-100 hover:bg-rose-200 text-[#e11d74] text-xs font-extrabold transition">
+            <button type="button" onclick="lockNow()" id="lockNowBtn" class="hidden px-2.5 py-1 rounded-full bg-rose-100 hover:bg-rose-200 text-[#e11d74] text-xs font-extrabold transition">
               🔒 화면 잠그기
             </button>
           </div>
@@ -156,24 +140,19 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
-        <button type="button" onclick="openVaultSetupModal()"
-          class="px-3 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs transition">
+        <button type="button" onclick="openVaultSetupModal()" class="px-3 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs transition">
           🔐 비밀번호 · 깃허브 연동
         </button>
-        <button type="button" onclick="copyCleanHtmlForGithub()"
-          class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs transition">
+        <button type="button" onclick="copyCleanHtmlForGithub()" class="px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-extrabold shadow-xs transition">
           📋 깃허브용 코드 복사
         </button>
-        <button type="button" onclick="downloadIndexHtmlForGithub()"
-          class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition">
+        <button type="button" onclick="downloadIndexHtmlForGithub()" class="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs transition">
           📥 index.html 저장
         </button>
-        <button type="button" onclick="openSettingsModal()"
-          class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-950 border border-pink-200 text-xs font-extrabold transition">
+        <button type="button" onclick="openSettingsModal()" class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-950 border border-pink-200 text-xs font-extrabold transition">
           ⚙️ 배점 기준 설정
         </button>
-        <button type="button" onclick="exportBackupJson()"
-          class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
+        <button type="button" onclick="exportBackupJson()" class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
           💾 백업(.json)
         </button>
         <label class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition cursor-pointer">
@@ -190,25 +169,19 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-1.5" id="classTabList"></div>
         <div class="flex flex-wrap items-center gap-1.5">
-          <button type="button" onclick="openAutoSplitRosterModal()"
-            class="px-3.5 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs transition">
+          <button type="button" onclick="openAutoSplitRosterModal()" class="px-3.5 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white text-xs font-extrabold shadow-xs transition">
             🪄 학번·파일 입력 → 반 자동 분류 저장
           </button>
-          <button type="button" onclick="openCurrentClassEditModal()"
-            class="px-3 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold transition">
+          <button type="button" onclick="openCurrentClassEditModal()" class="px-3 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold transition">
             ✏️ 현재 반 명단 개별 수정
           </button>
-          <button type="button" onclick="addSingleStudentQuick()"
-            class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
+          <button type="button" onclick="addSingleStudentQuick()" class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
             + 학생 1명 추가
           </button>
-          <button type="button" onclick="openClassManageModal()"
-            class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
+          <button type="button" onclick="openClassManageModal()" class="px-3 py-2 rounded-xl bg-white hover:bg-pink-50 text-rose-900 border border-pink-200 text-xs font-bold transition">
             학급 추가·이름 변경
           </button>
-          <input type="text" id="studentSearchInput" oninput="handleSearchInput(this.value)"
-            placeholder="🔍 학번 또는 이름 검색..."
-            class="w-44 sm:w-52 px-3 py-2 rounded-xl border border-pink-200 bg-pink-50/40 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none">
+          <input type="text" id="studentSearchInput" oninput="handleSearchInput(this.value)" placeholder="🔍 학번 또는 이름 검색..." class="w-44 sm:w-52 px-3 py-2 rounded-xl border border-pink-200 bg-pink-50/40 text-xs font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none" value="">
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1" id="stepTabBar"></div>
@@ -230,16 +203,16 @@
       <label class="block border-2 border-dashed border-pink-300 hover:border-[#e11d74] bg-pink-50/50 rounded-2xl p-4 text-center cursor-pointer transition">
         <div class="text-sm font-extrabold text-[#e11d74]">📂 나이스 명렬표 엑셀(.xlsx/.xls), CSV(.csv), 텍스트(.txt) 또는 엔트리(.zip/.ent) 파일 선택</div>
         <div class="text-xs text-rose-900/70 font-medium mt-1">파일을 선택하면 아래 입력창에 학번과 이름이 자동으로 채워집니다</div>
-        <input type="file" multiple accept=".xlsx,.xls,.csv,.txt,.zip,.ent" class="hidden" onchange="handleRosterFileImport(event)">
+        <input type="file" multiple="" accept=".xlsx,.xls,.csv,.txt,.zip,.ent" class="hidden" onchange="handleRosterFileImport(event)">
       </label>
       <div class="space-y-1.5">
         <label class="block text-xs font-extrabold text-rose-950">학번과 이름 붙여넣기 (범위 입력 가능: <code class="bg-pink-100 px-1 rounded">10101~10128</code>, <code class="bg-pink-100 px-1 rounded">10201 김민준</code>)</label>
-        <textarea id="autoRosterTextarea" rows="8"
-          placeholder="10101 김민준&#10;10102 이서연&#10;10201~10227"
-          class="w-full p-3.5 rounded-2xl border-2 border-pink-200 bg-pink-50/30 text-xs sm:text-sm font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none"></textarea>
+        <textarea id="autoRosterTextarea" rows="8" placeholder="10101 김민준
+10102 이서연
+10201~10227" class="w-full p-3.5 rounded-2xl border-2 border-pink-200 bg-pink-50/30 text-xs sm:text-sm font-bold focus:bg-white focus:border-[#e11d74] focus:outline-none" value=""></textarea>
       </div>
       <label class="flex items-center gap-2 text-xs font-extrabold text-rose-900 cursor-pointer">
-        <input type="checkbox" id="replaceSampleOnImportChk" checked class="w-4 h-4 accent-[#e11d74] rounded">
+        <input type="checkbox" id="replaceSampleOnImportChk" checked="" class="w-4 h-4 accent-[#e11d74] rounded">
         <span>아직 채점하지 않은 기본 예시 명단(김민준·이서연 등)은 자동으로 비우고 등록하기</span>
       </label>
       <div class="flex justify-end gap-2 pt-2">
@@ -2635,5 +2608,5 @@
       } catch (e) {}
     })();
   </script>
-</body>
-</html>
+
+</body></html>

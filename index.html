@@ -371,6 +371,39 @@
     </div>
   </div>
 
+  <!-- ==================== 모달 7: 미분류 · 확인 필요 엔트리 파일 수동 연결 팝업 ==================== -->
+  <div id="unmatchedFilesModal" class="hidden fixed inset-0 z-40 bg-rose-950/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl border-2 border-pink-200 max-w-5xl w-full max-h-[92vh] flex flex-col p-5 sm:p-6 shadow-2xl space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 id="unmatchedFilesModalTitle" class="text-base sm:text-lg font-extrabold text-[#291522]">🧩 학번·이름 확인이 필요한 엔트리 파일 연결</h2>
+          <p class="text-xs text-rose-900/75 font-semibold mt-0.5">
+            파일 앞의 날짜(예: <code class="bg-pink-100 px-1 rounded">20261211</code>, <code class="bg-pink-100 px-1 rounded">261211</code>)는 학번 오인을 막기 위해 자동 제외되었습니다. 닉네임·이름 유사 추천을 확인하고 학생을 연결해 주세요.
+          </p>
+        </div>
+        <button type="button" onclick="closeModal('unmatchedFilesModal')" class="w-8 h-8 rounded-full bg-pink-50 hover:bg-pink-100 text-rose-900 font-black">✕</button>
+      </div>
+
+      <div id="unmatchedFilesModalToolbar" class="flex flex-wrap items-center justify-between gap-2 bg-pink-50/70 border border-pink-200 rounded-2xl p-3 text-xs"></div>
+
+      <div id="unmatchedFilesModalBody" class="overflow-y-auto flex-1 space-y-2.5 pr-1"></div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-pink-100 text-xs">
+        <button type="button" onclick="clearAllUnmatchedQueue()" class="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold">
+          🗑️ 남은 대기열 모두 비우기
+        </button>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="closeModal('unmatchedFilesModal')" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold">
+            나중에 연결하기 (대기열 유지)
+          </button>
+          <button type="button" onclick="applyAllSelectedUnmatchedFiles(false)" class="px-5 py-2.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shadow-sm">
+            ✅ 선택한 항목 모두 채점 반영
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- 토스트 알림 -->
   <div id="toastBox" class="hidden fixed bottom-5 right-5 z-50 max-w-md bg-[#291522] text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs sm:text-sm font-bold">
     <span id="toastIcon">✅</span>
@@ -439,10 +472,21 @@
     ];
     const TASK_FEATURE_LABEL_MAP = Object.fromEntries(TASK_FEATURE_DEFS.map(f => [f.id, f.label]));
 
+    // 파일명에서 학생 이름 탐색 시 제외할 학교·과제 공통 단어
+    const IGNORE_FILENAME_WORDS = [
+      '신현중학교', '신현중', '매점계산기', '매점', '계산기',
+      '신현랜드', '입장료', '신현택배', '택배', '요금',
+      '수행평가', '엔트리', '프로젝트', '미션', '수업', '과제',
+      '복사본', '진짜최종', '최종본', '최종', '완성본', '완성', '수정본', '수정', '제출용', '제출', '작품'
+    ];
+    // 대한민국 주요 복성(2글자 성씨)
+    const DOUBLE_SURNAMES = ['남궁', '황보', '제갈', '사공', '선우', '독고', '동방', '서문'];
+
     let appState = null;
     let searchQuery = '';
     let selectedTaskUploadId = '';
     let editingCatalogTaskId = '';
+    let unmatchedUploadQueue = [];
     let activeVaultCipher = null;
     let githubSession = { connected: false, token: '', gistId: '', username: '', repoPath: '' };
     let githubPushTimer = null;
@@ -1489,77 +1533,359 @@
       };
     }
 
-    function matchOrCreateStudentFromFileName(fileName) {
-      const cls = getCurrentClass();
-      const clean = fileName.replace(/\.ent$/i, '').trim();
-      const numMatch = clean.match(/\d{4,5}/);
-      if (numMatch) {
-        const no = numMatch[0];
-        const byNo = cls.students.find(s => String(s.studentNo).trim() === no);
-        if (byNo) return byNo;
+    // =====================================================================
+    // 5-B. 날짜 오인 방지 스마트 파일명 매칭 엔진 & 미분류 파일 수동 연결 큐
+    // =====================================================================
+    function stripDateAndNoiseForMatching(rawFileName) {
+      let clean = String(rawFileName || '').replace(/\.ent$/i, '').trim();
+      // 브라우저 중복 다운로드 접미사 제거: (1), (2), [1], -복사본 등
+      clean = clean.replace(/\s*(?:[\(\[]\d+[\)\]]|-\s*복사본|\s+copy)\s*$/gi, '').trim();
+
+      // 구분자가 있는 날짜 패턴 우선 공백 치환 (YYYY-MM-DD, YYYY.MM.DD, YYYY년 MM월 DD일, YY.MM.DD, YY-MM-DD)
+      clean = clean
+        .replace(/(?:20\d{2}|\d{2})\s*[년.\-/]\s*(?:0?[1-9]|1[0-2])\s*[월.\-/]\s*(?:0?[1-9]|[12]\d|3[01])\s*일?/g, ' ')
+        .replace(/(?:0?[1-9]|1[0-2])\s*월\s*(?:0?[1-9]|[12]\d|3[01])\s*일/g, ' ');
+
+      return clean.trim();
+    }
+
+    function isLikelyFourDigitDateToken(tok) {
+      if (!/^\d{4}$/.test(tok)) return false;
+      const num = Number(tok);
+      if (num >= 2020 && num <= 2035) return true; // 연도 (2025, 2026 등)
+      const mm = Number(tok.slice(0, 2));
+      const dd = Number(tok.slice(2, 4));
+      // 0101 ~ 1231 형태의 월일(MMDD) — 특히 앞자리가 0이거나 10~12월인 날짜
+      if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) return true;
+      return false;
+    }
+
+    function isValidMiddleSchoolFiveDigitNo(tok) {
+      return /^[1-3]0[1-9](?:0[1-9]|[1-3]\d|4[0-5])$/.test(String(tok || '').trim());
+    }
+
+    function extractCleanNameZone(cleanBase) {
+      let zone = cleanBase;
+      IGNORE_FILENAME_WORDS.forEach(w => {
+        zone = zone.split(w).join(' ');
+      });
+      // 연속 숫자 토큰도 제거하여 순수 한글/영문 닉네임 영역 확보
+      zone = zone.replace(/\d+/g, ' ');
+      return zone;
+    }
+
+    function smartMatchStudentFromFileName(fileName, cls) {
+      const targetCls = cls || getCurrentClass();
+      const clean = stripDateAndNoiseForMatching(fileName);
+
+      // 1) 연속된 숫자 덩어리 전체 추출 (6자리 이상 날짜/타임스탬프 261211, 20261211 등은 절대 앞 5자리를 자르지 않고 통째로 버림)
+      const rawNumTokens = clean.match(/\d+/g) || [];
+      const exactInClassMatches = [];
+      const otherClassRecords = [];
+      const shortAttendanceNums = [];
+
+      for (const tok of rawNumTokens) {
+        if (tok.length >= 6) {
+          // YYMMDD, YYYYMMDD, 타임스탬프 등 -> 날짜/시각으로 판별하여 즉시 무시
+          continue;
+        }
+        // 현재 반 명단의 학번과 정확히 일치하는지 우선 검사
+        const exactSt = targetCls.students.find(s => String(s.studentNo).trim() === tok);
+        if (exactSt) {
+          if (!exactInClassMatches.some(x => x.id === exactSt.id)) exactInClassMatches.push(exactSt);
+          continue;
+        }
+
+        // 4자리 연도/월일(MMDD) 패턴이고 현재 반 학번에도 없으면 제외
+        if (tok.length === 4 && isLikelyFourDigitDateToken(tok)) {
+          continue;
+        }
+
+        // 다른 반 명단에 등록된 학번인지 또는 유효한 5자리 중학교 학번 형식인지 검사
+        let matchedInOther = false;
+        for (const oc of appState.classes) {
+          if (oc.id === targetCls.id) continue;
+          const ost = oc.students.find(s => String(s.studentNo).trim() === tok);
+          if (ost) {
+            otherClassRecords.push({ otherClass: oc, otherStudent: ost, detectedNo: tok });
+            matchedInOther = true;
+            break;
+          }
+        }
+        if (!matchedInOther && tok.length === 5 && isValidMiddleSchoolFiveDigitNo(tok)) {
+          const parsed = parseClassFromStudentNo(tok);
+          const oc = parsed ? appState.classes.find(c => {
+            const m = c.name.match(/(\d+)\s*반/);
+            return m && Number(m[1]) === parsed.classNum;
+          }) : null;
+          otherClassRecords.push({ otherClass: oc || null, otherStudent: null, detectedNo: tok });
+          continue;
+        }
+
+        // 1~2자리 출석번호 보조 단서 기록 (1~45)
+        if (tok.length <= 2) {
+          const n = Number(tok);
+          if (n >= 1 && n <= 45) shortAttendanceNums.push(n);
+        }
       }
-      for (const st of cls.students) {
-        if (st.name && clean.includes(st.name)) return st;
+
+      // 2) 과제·학교 공통어를 제거한 영역에서 다단계 이름/닉네임 탐색
+      const nameZone = extractCleanNameZone(clean);
+      const compactZone = nameZone.replace(/\s+/g, '');
+
+      let fullNameMatches = targetCls.students.filter(st => {
+        const nm = String(st.name || '').trim();
+        return nm.length >= 2 && (nameZone.includes(nm) || compactZone.includes(nm));
+      });
+      // '김민'과 '김민준'이 동시에 매칭된 경우 더 긴 이름만 유지
+      if (fullNameMatches.length > 1) {
+        fullNameMatches = fullNameMatches.filter(a =>
+          !fullNameMatches.some(b => b.id !== a.id && String(b.name).includes(String(a.name)) && String(b.name).length > String(a.name).length)
+        );
       }
-      const korMatch = clean.match(/[가-힣]{2,4}/);
-      const newNo = numMatch ? numMatch[0] : String(cls.students.length + 1);
-      const newName = korMatch ? korMatch[0] : clean.slice(0, 10);
-      const created = createStudent(newNo, newName, cls.activeTaskIds.length);
-      cls.students.push(created);
-      return created;
+
+      // 3) 학번·이름 교차 검증
+      if (exactInClassMatches.length === 1) {
+        const byNo = exactInClassMatches[0];
+        if (fullNameMatches.length === 0) {
+          return { status: 'matched', student: byNo, candidates: [byNo], suggestedStudentId: byNo.id, reason: '학번 정확 일치' };
+        }
+        if (fullNameMatches.length === 1 && fullNameMatches[0].id === byNo.id) {
+          return { status: 'matched', student: byNo, candidates: [byNo], suggestedStudentId: byNo.id, reason: '학번·이름 모두 일치' };
+        }
+        // 학번 학생과 이름 학생이 서로 다름 -> 덮어쓰기 방지 보류!
+        const conflictCands = [ ...fullNameMatches, byNo ].filter((v, i, arr) => arr.findIndex(x => x.id === v.id) === i);
+        return {
+          status: 'conflict',
+          student: null,
+          candidates: conflictCands,
+          suggestedStudentId: fullNameMatches[0]?.id || byNo.id,
+          reason: `파일명의 학번(${byNo.studentNo} ${byNo.name})과 이름(${fullNameMatches.map(s => s.name).join(', ')})이 서로 다릅니다`
+        };
+      }
+
+      if (otherClassRecords.length > 0 && fullNameMatches.length > 0) {
+        const rec = otherClassRecords[0];
+        return {
+          status: 'conflict',
+          student: null,
+          candidates: fullNameMatches,
+          otherClass: rec.otherClass,
+          otherStudent: rec.otherStudent,
+          detectedNo: rec.detectedNo,
+          suggestedStudentId: fullNameMatches[0].id,
+          reason: `타 학급 학번(${rec.detectedNo})과 현재 반 이름(${fullNameMatches[0].name})이 함께 발견되었습니다`
+        };
+      }
+
+      // 학번은 없지만 현재 반 본명 전체 포함 학생이 유일하게 1명인 경우 (예: '261211_코딩천재김민준짱.ent')
+      if (fullNameMatches.length === 1) {
+        return {
+          status: 'matched',
+          student: fullNameMatches[0],
+          candidates: fullNameMatches,
+          suggestedStudentId: fullNameMatches[0].id,
+          reason: '닉네임 내 본명 일치'
+        };
+      }
+
+      // 동명이인이 2명 이상 매칭된 경우: 파일 내 1~2자리 출석번호 보조 단서로 유일 식별 시도
+      if (fullNameMatches.length > 1) {
+        if (shortAttendanceNums.length > 0) {
+          const subMatched = fullNameMatches.filter(st => {
+            const sno = String(st.studentNo || '').trim();
+            const tailNum = /^\d{4,5}$/.test(sno) ? Number(sno.slice(-2)) : (/^\d{1,2}$/.test(sno) ? Number(sno) : -1);
+            return shortAttendanceNums.includes(tailNum);
+          });
+          if (subMatched.length === 1) {
+            return { status: 'matched', student: subMatched[0], candidates: subMatched, suggestedStudentId: subMatched[0].id, reason: '동명이인 + 출석번호 일치' };
+          }
+        }
+        return {
+          status: 'ambiguous',
+          student: null,
+          candidates: fullNameMatches,
+          suggestedStudentId: fullNameMatches[0].id,
+          reason: `동명이인(${fullNameMatches.map(s => `${s.studentNo} ${s.name}`).join(', ')}) 선택이 필요합니다`
+        };
+      }
+
+      // 현재 반 이름 일치 없이 타 학급 학번이 감지된 경우
+      if (otherClassRecords.length > 0) {
+        const rec = otherClassRecords[0];
+        const otherDesc = rec.otherStudent
+          ? `${rec.otherClass?.name || '다른 반'} ${rec.otherStudent.studentNo} ${rec.otherStudent.name}`
+          : `학번 ${rec.detectedNo}`;
+        return {
+          status: 'other_class',
+          student: null,
+          candidates: [],
+          otherClass: rec.otherClass,
+          otherStudent: rec.otherStudent,
+          detectedNo: rec.detectedNo,
+          suggestedStudentId: rec.otherStudent && rec.otherClass ? `other::${rec.otherClass.id}::${rec.otherStudent.id}` : '',
+          reason: `다른 반 학번(${otherDesc})으로 감지되었습니다`
+        };
+      }
+
+      // 4) 성(姓)을 제외한 이름(2글자 이상) 유일 검색 -> 자동 덮어쓰기 대신 팝업에서 추천 학생으로 기본 선택!
+      const givenMatches = [];
+      for (const st of targetCls.students) {
+        const rawNm = String(st.name || '').trim();
+        if (rawNm.length < 3) continue;
+        let given = rawNm.slice(1);
+        if (rawNm.length >= 4 && DOUBLE_SURNAMES.includes(rawNm.slice(0, 2))) {
+          given = rawNm.slice(2);
+        }
+        if (given.length >= 2 && (nameZone.includes(given) || compactZone.includes(given))) {
+          givenMatches.push({ student: st, given });
+        }
+      }
+
+      if (givenMatches.length === 1) {
+        const hit = givenMatches[0];
+        return {
+          status: 'suggested',
+          student: null,
+          candidates: [hit.student],
+          suggestedStudentId: hit.student.id,
+          reason: `날짜 제외 · 성을 뺀 이름('${hit.given}') 유사 추천`
+        };
+      }
+      if (givenMatches.length > 1) {
+        const cands = givenMatches.map(g => g.student);
+        return {
+          status: 'ambiguous',
+          student: null,
+          candidates: cands,
+          suggestedStudentId: cands[0].id,
+          reason: `성을 뺀 이름이 유사한 학생이 ${cands.length}명 있습니다`
+        };
+      }
+
+      // 5) 단서가 없는 순수 닉네임 파일 (유령 학생 절대 자동 생성 금지!)
+      return {
+        status: 'unmatched',
+        student: null,
+        candidates: [],
+        suggestedStudentId: '',
+        reason: '날짜 제외 후 학번·이름 단서가 없는 닉네임 파일입니다'
+      };
+    }
+
+    function applyMissionResultToStudent(st, fileName, res) {
+      st.examType = res.examType;
+      st.uploadedFileName = fileName;
+      st.missions = Object.assign({}, res.missions);
+      st.analysisReport = res;
+      st.missionManualScore = null;
+    }
+
+    function applyTaskResultToStudent(st, cls, taskId, ev) {
+      if (!st.taskById) st.taskById = {};
+      if (!st.taskReports) st.taskReports = {};
+      st.taskById[taskId] = ev.status;
+      st.taskReports[taskId] = ev;
+      syncStudentLegacyTasksArray(st, cls.activeTaskIds);
+      st.taskManualScore = null;
+    }
+
+    function enqueueUnmatchedFileItem(entryObj) {
+      // 동일 반·동일 모드·동일 과제·동일 파일명이 이미 대기열에 있으면 최신 분석본으로 교체
+      const dupIdx = unmatchedUploadQueue.findIndex(q =>
+        q.classId === entryObj.classId &&
+        q.mode === entryObj.mode &&
+        q.taskId === entryObj.taskId &&
+        q.fileName === entryObj.fileName
+      );
+      if (dupIdx >= 0) {
+        unmatchedUploadQueue[dupIdx] = entryObj;
+      } else {
+        unmatchedUploadQueue.push(entryObj);
+      }
     }
 
     async function handleEntryMissionFiles(fileList) {
       if (!fileList || !fileList.length) return;
       const entFiles = await extractEntEntriesFromFiles(fileList);
       if (!entFiles.length) return showToast('.ent 또는 .zip 파일을 올려주세요.', '⚠️');
-      let ok = 0;
+      const cls = getCurrentClass();
+      let matchedCount = 0;
+      let queuedCount = 0;
+
       for (const item of entFiles) {
         try {
           const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
           const res = gradeProject1EntryJson(proj, item.name);
-          const st = matchOrCreateStudentFromFileName(item.name);
-          st.examType = res.examType;
-          st.uploadedFileName = item.name;
-          st.missions = res.missions;
-          st.analysisReport = res;
-          st.missionManualScore = null;
-          ok++;
+          const match = smartMatchStudentFromFileName(item.name, cls);
+
+          if (match.status === 'matched' && match.student) {
+            applyMissionResultToStudent(match.student, item.name, res);
+            matchedCount++;
+          } else {
+            enqueueUnmatchedFileItem({
+              uid: 'uq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+              mode: 'mission',
+              classId: cls.id,
+              taskId: '',
+              taskTitle: '',
+              fileName: item.name,
+              gradedResult: res,
+              matchStatus: match.status,
+              reason: match.reason,
+              candidateIds: (match.candidates || []).map(s => s.id),
+              otherClassId: match.otherClass?.id || '',
+              otherStudentId: match.otherStudent?.id || '',
+              detectedNo: match.detectedNo || '',
+              selectedTarget: match.suggestedStudentId || '',
+              newStudentNo: match.detectedNo || '',
+              newStudentName: ''
+            });
+            queuedCount++;
+          }
         } catch (e) {
           console.warn(e);
         }
       }
       saveState();
       renderAll();
-      showToast(`엔트리 작품 ${ok}개 자동 분석 및 미션 채점을 완료했습니다!`, '🎉');
+
+      if (queuedCount > 0) {
+        openUnmatchedFilesModal();
+        showToast(`자동 매칭 ${matchedCount}명 완료 · 학번/닉네임 확인이 필요한 파일 ${queuedCount}개를 연결해 주세요!`, '🧩');
+      } else {
+        showToast(`엔트리 작품 ${matchedCount}개 자동 분석 및 미션 채점을 완료했습니다!`, '🎉');
+      }
     }
 
-    // [신규 추가] 특정 학생 1명의 엔트리 미션 파일(.ent / .zip) 개별 업로드 및 즉시 채점
-    async function handleSingleStudentMissionFile(studentId, fileList, reopenReport = false) {
-      if (!fileList || !fileList.length) return;
+    // 특정 학생 1명의 엔트리 미션 파일(.ent / .zip) 개별 업로드 및 자동 채점
+    async function handleSingleStudentMissionFile(studentId, fileList, reopenReportModal = false) {
       const st = findStudent(studentId);
-      if (!st) return showToast('대상 학생을 찾을 수 없습니다.', '⚠️');
-
+      if (!st || !fileList || !fileList.length) return;
       try {
         const entFiles = await extractEntEntriesFromFiles(fileList);
-        if (!entFiles.length) return showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
-
-        const item = entFiles[0];
+        if (!entFiles.length) {
+          showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
+          return;
+        }
+        let item = entFiles[0];
+        if (entFiles.length > 1) {
+          const matchedEntry = entFiles.find(e =>
+            (st.studentNo && e.name.includes(st.studentNo)) ||
+            (st.name && e.name.includes(st.name))
+          );
+          if (matchedEntry) item = matchedEntry;
+        }
         const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
         const res = gradeProject1EntryJson(proj, item.name);
+        applyMissionResultToStudent(st, item.name, res);
 
-        st.examType = res.examType;
-        st.uploadedFileName = item.name;
-        st.missions = res.missions;
-        st.analysisReport = res;
-        st.missionManualScore = null;
+        unmatchedUploadQueue = unmatchedUploadQueue.filter(q => !(q.mode === 'mission' && q.fileName === item.name));
 
         saveState();
         renderAll();
-        if (reopenReport) openStudentReportModal(st.id);
-
-        const mScore = calcP1MissionScore(st);
-        showToast(`[${st.studentNo} ${st.name}] 개별 채점 완료! (${res.examType}형 · ${mScore}점 / ${item.name})`, '🎯');
+        if (reopenReportModal) openStudentReportModal(st.id);
+        showToast(`[${st.studentNo} ${st.name}] 개별 미션 채점 완료! (${res.examType}형 · ${calcP1MissionScore(st)}점)`, '🎯');
       } catch (e) {
         console.warn(e);
         showToast(`개별 파일 분석 오류: ${e.message}`, '⚠️');
@@ -1743,22 +2069,42 @@
       if (!targetTask) return;
 
       const uploadedIds = new Set();
-      let comp = 0, incomp = 0, miss = 0;
+      let comp = 0, incomp = 0, miss = 0, queuedCount = 0;
+
       for (const item of entFiles) {
         try {
           const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
           const ev = evaluateEntryTaskWithCriteria(proj, targetTask, item.name);
-          const st = matchOrCreateStudentFromFileName(item.name);
-          if (!st.taskById) st.taskById = {};
-          if (!st.taskReports) st.taskReports = {};
-          st.taskById[targetTask.id] = ev.status;
-          st.taskReports[targetTask.id] = ev;
-          syncStudentLegacyTasksArray(st, cls.activeTaskIds);
-          st.taskManualScore = null;
-          uploadedIds.add(st.id);
-          if (ev.status === 'complete') comp++;
-          else if (ev.status === 'incomplete') incomp++;
-          else miss++;
+          const match = smartMatchStudentFromFileName(item.name, cls);
+
+          if (match.status === 'matched' && match.student) {
+            const st = match.student;
+            applyTaskResultToStudent(st, cls, targetTask.id, ev);
+            uploadedIds.add(st.id);
+            if (ev.status === 'complete') comp++;
+            else if (ev.status === 'incomplete') incomp++;
+            else miss++;
+          } else {
+            enqueueUnmatchedFileItem({
+              uid: 'uq_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7),
+              mode: 'task',
+              classId: cls.id,
+              taskId: targetTask.id,
+              taskTitle: targetTask.title,
+              fileName: item.name,
+              gradedResult: ev,
+              matchStatus: match.status,
+              reason: match.reason,
+              candidateIds: (match.candidates || []).map(s => s.id),
+              otherClassId: match.otherClass?.id || '',
+              otherStudentId: match.otherStudent?.id || '',
+              detectedNo: match.detectedNo || '',
+              selectedTarget: match.suggestedStudentId || '',
+              newStudentNo: match.detectedNo || '',
+              newStudentName: ''
+            });
+            queuedCount++;
+          }
         } catch (e) { console.warn(e); }
       }
 
@@ -1778,48 +2124,422 @@
       }
       saveState();
       renderAll();
-      showToast(`[${targetTask.title}] 채점 완료! (완성 ${comp}명 · 미완성 ${incomp}명${miss ? ` · 미제출 ${miss}명` : ''})`, '🎯');
+
+      if (queuedCount > 0) {
+        openUnmatchedFilesModal();
+        showToast(`[${targetTask.title}] 자동 매칭 ${comp + incomp}명 완료 · 확인이 필요한 파일 ${queuedCount}개를 연결해 주세요!`, '🧩');
+      } else {
+        showToast(`[${targetTask.title}] 채점 완료! (완성 ${comp}명 · 미완성 ${incomp}명${miss ? ` · 미제출 ${miss}명` : ''})`, '🎯');
+      }
     }
 
-    // [신규 추가] 특정 학생의 특정 수업 과제 엔트리 파일(.ent / .zip) 개별 업로드 및 즉시 채점
+    // 특정 학생 1명의 특정 수업 과제 엔트리 파일(.ent / .zip) 개별 업로드 및 자동 채점
     async function handleSingleStudentTaskFile(studentId, taskId, fileList, reopenModal = false) {
-      if (!fileList || !fileList.length) return;
       const st = findStudent(studentId);
-      if (!st) return showToast('대상 학생을 찾을 수 없습니다.', '⚠️');
-
       const cls = findClassOfStudent(studentId);
+      if (!st || !cls || !fileList || !fileList.length) return;
+
       const catalog = appState.settings.taskCatalog || [];
       const activeTasks = getActiveTasksForClass(cls);
-      const targetTask = catalog.find(t => t.id === taskId)
-        || activeTasks.find(t => t.id === selectedTaskUploadId)
-        || activeTasks[0];
-      if (!targetTask) return showToast('채점할 과제를 찾을 수 없습니다.', '⚠️');
+      const targetTask = catalog.find(t => t.id === taskId) ||
+        activeTasks.find(t => t.id === selectedTaskUploadId) ||
+        activeTasks[0];
+      if (!targetTask) return;
 
       try {
         const entFiles = await extractEntEntriesFromFiles(fileList);
-        if (!entFiles.length) return showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
-
-        const item = entFiles[0];
+        if (!entFiles.length) {
+          showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
+          return;
+        }
+        let item = entFiles[0];
+        if (entFiles.length > 1) {
+          const matchedEntry = entFiles.find(e =>
+            (st.studentNo && e.name.includes(st.studentNo)) ||
+            (st.name && e.name.includes(st.name))
+          );
+          if (matchedEntry) item = matchedEntry;
+        }
         const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
         const ev = evaluateEntryTaskWithCriteria(proj, targetTask, item.name);
+        applyTaskResultToStudent(st, cls, targetTask.id, ev);
 
-        if (!st.taskById) st.taskById = {};
-        if (!st.taskReports) st.taskReports = {};
-        st.taskById[targetTask.id] = ev.status;
-        st.taskReports[targetTask.id] = ev;
-        syncStudentLegacyTasksArray(st, cls.activeTaskIds);
-        st.taskManualScore = null;
+        unmatchedUploadQueue = unmatchedUploadQueue.filter(q => !(q.mode === 'task' && q.taskId === targetTask.id && q.fileName === item.name));
 
         saveState();
         renderAll();
         if (reopenModal) openStudentTaskReportModal(st.id, targetTask.id);
-
         const statusKor = ev.status === 'complete' ? '완성' : (ev.status === 'incomplete' ? '미완성' : '미제출');
-        showToast(`[${st.studentNo} ${st.name}] ${targetTask.title} 개별 채점 완료: ${statusKor} (${item.name})`, '🎯');
+        showToast(`[${st.studentNo} ${st.name}] ${targetTask.title} 개별 채점 완료: ${statusKor}`, '🎯');
       } catch (e) {
         console.warn(e);
-        showToast(`개별 과제 파일 분석 오류: ${e.message}`, '⚠️');
+        showToast(`과제 파일 분석 오류: ${e.message}`, '⚠️');
       }
+    }
+
+    // =====================================================================
+    // 5-C. 미분류·확인 필요 파일 수동 연결 모달 (#unmatchedFilesModal) 제어
+    // =====================================================================
+    function renderUnmatchedQueueBannerHtml() {
+      if (!unmatchedUploadQueue.length) return '';
+      const cls = getCurrentClass();
+      const inThisClass = unmatchedUploadQueue.filter(q => q.classId === cls.id).length;
+      return `
+        <div class="bg-amber-50 border-2 border-amber-300 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2 font-extrabold text-amber-950">
+            <span class="text-base">🧩</span>
+            <span>수동 연결 대기 중인 엔트리 파일이 <b>${unmatchedUploadQueue.length}개</b>${inThisClass ? ` (현재 반 ${inThisClass}개)` : ''} 있습니다. (날짜 오인 방지 · 닉네임/동명이인 확인)</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="openUnmatchedFilesModal()" class="px-3.5 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shadow-sm">
+              🧩 학생 연결 팝업 열기 (${unmatchedUploadQueue.length})
+            </button>
+            <button type="button" onclick="clearAllUnmatchedQueue()" class="px-3 py-2 rounded-xl bg-white hover:bg-rose-50 text-rose-700 border border-amber-300 font-bold">
+              대기열 비우기
+            </button>
+          </div>
+        </div>`;
+    }
+
+    function openUnmatchedFilesModal() {
+      renderUnmatchedFilesModal();
+      openModal('unmatchedFilesModal');
+    }
+
+    function previewScoreForQueuedMission(res) {
+      const dummy = {
+        missionManualScore: null,
+        paperAnswer: 'complete',
+        missions: res.missions || {}
+      };
+      return calcP1MissionScore(dummy);
+    }
+
+    function updateUnmatchedTargetSelect(uid, val) {
+      const item = unmatchedUploadQueue.find(q => q.uid === uid);
+      if (!item) return;
+      item.selectedTarget = val;
+      if (val === 'new_student' && !item.newStudentNo) {
+        const cls = appState.classes.find(c => c.id === item.classId) || getCurrentClass();
+        const cNum = (cls.name.match(/(\d+)\s*반/) || [null, '1'])[1];
+        item.newStudentNo = `1${String(cNum).padStart(2, '0')}${String(cls.students.length + 1).padStart(2, '0')}`;
+      }
+      renderUnmatchedFilesModal();
+    }
+
+    function updateUnmatchedNewStudentField(uid, field, val) {
+      const item = unmatchedUploadQueue.find(q => q.uid === uid);
+      if (!item) return;
+      item[field] = val;
+    }
+
+    function applySingleUnmatchedItem(uid, silent = false) {
+      const idx = unmatchedUploadQueue.findIndex(q => q.uid === uid);
+      if (idx < 0) return false;
+      const item = unmatchedUploadQueue[idx];
+      const target = String(item.selectedTarget || '').trim();
+
+      if (!target) {
+        if (!silent) showToast('연결할 학생을 먼저 선택해 주세요.', '⚠️');
+        return false;
+      }
+
+      if (target === 'skip') {
+        unmatchedUploadQueue.splice(idx, 1);
+        renderUnmatchedFilesModal();
+        renderActiveTab();
+        if (!unmatchedUploadQueue.length) closeModal('unmatchedFilesModal');
+        if (!silent) showToast(`[${item.fileName}] 파일을 제외했습니다.`, '⏭️');
+        return true;
+      }
+
+      let targetClass = appState.classes.find(c => c.id === item.classId) || getCurrentClass();
+      let targetStudent = null;
+
+      if (target.startsWith('other::')) {
+        const [, ocId, ostId] = target.split('::');
+        const oc = appState.classes.find(c => c.id === ocId);
+        const ost = oc?.students.find(s => s.id === ostId);
+        if (!oc || !ost) {
+          if (!silent) showToast('타 학급 대상 학생을 찾을 수 없습니다.', '⚠️');
+          return false;
+        }
+        targetClass = oc;
+        targetStudent = ost;
+      } else if (target === 'new_student') {
+        const no = String(item.newStudentNo || '').trim() || String(targetClass.students.length + 1);
+        const nm = String(item.newStudentName || '').trim() || '새 학생';
+        targetStudent = createStudent(no, nm, targetClass.activeTaskIds.length);
+        targetClass.students.push(targetStudent);
+        targetClass.students.sort((a, b) => String(a.studentNo).localeCompare(String(b.studentNo), undefined, { numeric: true }));
+      } else {
+        targetStudent = targetClass.students.find(s => s.id === target) || findStudent(target);
+        if (targetStudent) targetClass = findClassOfStudent(targetStudent.id);
+      }
+
+      if (!targetStudent) {
+        if (!silent) showToast('선택한 학생을 찾을 수 없습니다.', '⚠️');
+        return false;
+      }
+
+      if (item.mode === 'mission') {
+        applyMissionResultToStudent(targetStudent, item.fileName, item.gradedResult);
+      } else {
+        const fallbackTaskId = item.taskId || targetClass.activeTaskIds?.[0] || appState.settings.taskCatalog?.[0]?.id;
+        applyTaskResultToStudent(targetStudent, targetClass, fallbackTaskId, item.gradedResult);
+      }
+
+      unmatchedUploadQueue.splice(idx, 1);
+      saveState();
+      renderAll();
+      renderUnmatchedFilesModal();
+
+      if (!unmatchedUploadQueue.length) {
+        closeModal('unmatchedFilesModal');
+      }
+      if (!silent) {
+        showToast(`[${targetClass.name}] ${targetStudent.studentNo} ${targetStudent.name} 학생에게 채점 결과를 반영했습니다!`, '✅');
+      }
+      return true;
+    }
+
+    function dismissSingleUnmatchedItem(uid) {
+      const idx = unmatchedUploadQueue.findIndex(q => q.uid === uid);
+      if (idx < 0) return;
+      const removed = unmatchedUploadQueue.splice(idx, 1)[0];
+      renderUnmatchedFilesModal();
+      renderActiveTab();
+      if (!unmatchedUploadQueue.length) closeModal('unmatchedFilesModal');
+      showToast(`[${removed.fileName}] 항목을 대기열에서 제외했습니다.`, '🗑️');
+    }
+
+    function applyAllSelectedUnmatchedFiles(onlySuggested = false) {
+      const targets = unmatchedUploadQueue
+        .filter(q => {
+          if (!q.selectedTarget) return false;
+          if (onlySuggested) {
+            return ['suggested', 'other_class'].includes(q.matchStatus) && q.selectedTarget !== 'skip';
+          }
+          return true;
+        })
+        .map(q => q.uid);
+
+      if (!targets.length) {
+        showToast(onlySuggested ? '추천 학생이 지정된 대기 항목이 없습니다.' : '학생이 선택된 항목이 없습니다.', '⚠️');
+        return;
+      }
+
+      // 중복 학생 선택 검사 ('skip', 'new_student' 제외)
+      const seenStudentKeys = new Set();
+      for (const uid of targets) {
+        const item = unmatchedUploadQueue.find(q => q.uid === uid);
+        if (!item || !item.selectedTarget || item.selectedTarget === 'skip' || item.selectedTarget === 'new_student') continue;
+        const dupKey = `${item.mode}::${item.taskId}::${item.selectedTarget}`;
+        if (seenStudentKeys.has(dupKey)) {
+          showToast('동일한 학생에게 2개 이상의 파일이 중복 선택되어 있습니다. 빨간색 중복 경고를 확인해 주세요!', '⚠️');
+          return;
+        }
+        seenStudentKeys.add(dupKey);
+      }
+
+      let applied = 0;
+      for (const uid of targets) {
+        if (applySingleUnmatchedItem(uid, true)) applied++;
+      }
+      saveState();
+      renderAll();
+      if (unmatchedUploadQueue.length > 0) {
+        renderUnmatchedFilesModal();
+      } else {
+        closeModal('unmatchedFilesModal');
+      }
+      showToast(`총 ${applied}개의 파일을 선택한 학생에게 일괄 반영했습니다!`, '🎉');
+    }
+
+    function clearAllUnmatchedQueue() {
+      unmatchedUploadQueue = [];
+      closeModal('unmatchedFilesModal');
+      renderActiveTab();
+      showToast('수동 연결 대기열을 모두 비웠습니다.', '🗑️');
+    }
+
+    function renderUnmatchedFilesModal() {
+      const titleEl = document.getElementById('unmatchedFilesModalTitle');
+      const toolbarEl = document.getElementById('unmatchedFilesModalToolbar');
+      const bodyEl = document.getElementById('unmatchedFilesModalBody');
+      if (!bodyEl || !toolbarEl || !titleEl) return;
+
+      titleEl.textContent = `🧩 학번·이름 확인이 필요한 엔트리 파일 연결 (${unmatchedUploadQueue.length}개 대기 중)`;
+
+      if (!unmatchedUploadQueue.length) {
+        toolbarEl.innerHTML = `<span class="font-extrabold text-emerald-800">✅ 모든 파일 연결이 완료되었습니다!</span>`;
+        bodyEl.innerHTML = `<div class="p-8 text-center text-xs font-bold text-rose-900/70">남아 있는 미분류 파일이 없습니다.</div>`;
+        return;
+      }
+
+      // 동일 (mode + taskId + selectedTarget) 중복 선택 감지
+      const targetCounts = {};
+      unmatchedUploadQueue.forEach(q => {
+        if (q.selectedTarget && q.selectedTarget !== 'skip' && q.selectedTarget !== 'new_student') {
+          const k = `${q.mode}::${q.taskId}::${q.selectedTarget}`;
+          targetCounts[k] = (targetCounts[k] || 0) + 1;
+        }
+      });
+
+      const suggestedReadyCount = unmatchedUploadQueue.filter(q =>
+        ['suggested', 'other_class'].includes(q.matchStatus) && q.selectedTarget && q.selectedTarget !== 'skip'
+      ).length;
+      const selectedReadyCount = unmatchedUploadQueue.filter(q => Boolean(q.selectedTarget)).length;
+
+      toolbarEl.innerHTML = `
+        <div class="font-bold text-rose-950">
+          💡 드롭다운에서 <b>🟢 미제출 학생</b>이 맨 위에 표시되므로 소거법으로 빠르게 주인을 찾을 수 있습니다.
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5">
+          ${suggestedReadyCount > 0 ? `
+            <button type="button" onclick="applyAllSelectedUnmatchedFiles(true)"
+              class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold shadow-sm">
+              ✨ 추천 학생 항목만 일괄 반영 (${suggestedReadyCount}개)
+            </button>` : ''}
+          <button type="button" onclick="applyAllSelectedUnmatchedFiles(false)"
+            class="px-3 py-1.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shadow-sm">
+            ✅ 선택 완료 항목 일괄 반영 (${selectedReadyCount}개)
+          </button>
+        </div>`;
+
+      const statusBadgeMap = {
+        suggested:   ['💡 이름 유사 추천', 'bg-amber-100 text-amber-900 border-amber-300'],
+        conflict:    ['⚡ 학번·이름 불일치 확인', 'bg-rose-100 text-rose-800 border-rose-300'],
+        ambiguous:   ['👥 동명이인·다수 후보 선택', 'bg-purple-100 text-purple-800 border-purple-300'],
+        other_class: ['🏫 타 학급 학번 감지', 'bg-blue-100 text-blue-800 border-blue-300'],
+        unmatched:   ['❓ 학번·이름 없는 닉네임', 'bg-slate-100 text-slate-700 border-slate-300']
+      };
+
+      bodyEl.innerHTML = unmatchedUploadQueue.map(q => {
+        const cls = appState.classes.find(c => c.id === q.classId) || getCurrentClass();
+        const [stLabel, stStyle] = statusBadgeMap[q.matchStatus] || statusBadgeMap.unmatched;
+        const dupKey = `${q.mode}::${q.taskId}::${q.selectedTarget}`;
+        const isDup = q.selectedTarget && q.selectedTarget !== 'skip' && q.selectedTarget !== 'new_student' && targetCounts[dupKey] > 1;
+
+        // 사전 채점 결과 요약 텍스트
+        let previewHtml = '';
+        if (q.mode === 'mission') {
+          const r = q.gradedResult;
+          const m = r.missions || {};
+          const mShort = v => (v === 'complete' ? '완료' : v === 'partial' ? '부분' : '미해결');
+          const expScore = previewScoreForQueuedMission(r);
+          previewHtml = `<span class="font-extrabold text-[#e11d74]">${escapeHtml(r.examType)}형 · 예상 ${expScore}점</span> <span class="text-rose-900/75">[M1:${mShort(m.m1)} · M2:${mShort(m.m2)} · M3:${mShort(m.m3)} · M4:${mShort(m.m4)} · M5:${mShort(m.m5)}]</span>`;
+        } else {
+          const ev = q.gradedResult;
+          const stKor = ev.status === 'complete' ? '완성' : (ev.status === 'incomplete' ? '미완성' : '미제출');
+          const stClr = ev.status === 'complete' ? 'text-emerald-700' : 'text-amber-700';
+          previewHtml = `<span class="font-extrabold ${stClr}">${stKor}</span> <span class="text-rose-900/75">(${escapeHtml(ev.summary || '')})</span>`;
+        }
+
+        // 학생 분류: 추천/후보 vs 미제출 vs 기제출
+        const candSet = new Set(q.candidateIds || []);
+        const candidates = (q.candidateIds || []).map(cid => cls.students.find(s => s.id === cid)).filter(Boolean);
+
+        const isStudentSubmittedForItem = (st) => {
+          if (q.mode === 'mission') return Boolean(st.uploadedFileName);
+          const rep = st.taskReports?.[q.taskId];
+          return Boolean(rep && rep.fileName);
+        };
+        const submittedFileLabel = (st) => {
+          if (q.mode === 'mission') return st.uploadedFileName || '';
+          return st.taskReports?.[q.taskId]?.fileName || '';
+        };
+
+        const unsubmittedStudents = cls.students.filter(s => !candSet.has(s.id) && !isStudentSubmittedForItem(s));
+        const submittedStudents = cls.students.filter(s => !candSet.has(s.id) && isStudentSubmittedForItem(s));
+
+        let otherOptionHtml = '';
+        if (q.otherClassId && q.otherStudentId) {
+          const oc = appState.classes.find(c => c.id === q.otherClassId);
+          const ost = oc?.students.find(s => s.id === q.otherStudentId);
+          if (oc && ost) {
+            const val = `other::${oc.id}::${ost.id}`;
+            otherOptionHtml = `
+              <optgroup label="🏫 다른 반 학번 일치 학생">
+                <option value="${val}" ${q.selectedTarget === val ? 'selected' : ''}>[${escapeHtml(oc.name)}] ${escapeHtml(ost.studentNo)} ${escapeHtml(ost.name)} 학생에게 바로 반영</option>
+              </optgroup>`;
+          }
+        }
+
+        const modeTag = q.mode === 'mission'
+          ? `<span class="px-2 py-0.5 rounded-lg bg-pink-100 text-[#e11d74] font-extrabold">미션 30점</span>`
+          : `<span class="px-2 py-0.5 rounded-lg bg-purple-100 text-purple-800 font-extrabold">수업과제: ${escapeHtml(q.taskTitle || '')}</span>`;
+
+        return `
+          <div class="rounded-2xl border-2 ${isDup ? 'border-rose-400 bg-rose-50/40' : 'border-pink-200 bg-white'} p-3.5 space-y-2 text-xs shadow-sm">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="space-y-1 min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-800 text-white font-bold text-[11px]">${escapeHtml(cls.name)}</span>
+                  ${modeTag}
+                  <span class="px-2 py-0.5 rounded-lg border font-extrabold text-[11px] ${stStyle}">${stLabel}</span>
+                  <span class="font-black text-sm text-[#291522] break-all">📄 ${escapeHtml(q.fileName)}</span>
+                </div>
+                <div class="text-[11px] text-rose-900/80 font-semibold">사유: ${escapeHtml(q.reason)}</div>
+                <div class="text-[11px] bg-pink-50/60 border border-pink-100 rounded-xl px-2.5 py-1.5 font-semibold">
+                  🔎 사전 분석 결과: ${previewHtml}
+                </div>
+              </div>
+
+              <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5 shrink-0 w-full lg:w-auto pt-1 lg:pt-0">
+                <select onchange="updateUnmatchedTargetSelect('${q.uid}', this.value)"
+                  class="px-3 py-2 rounded-xl border-2 ${q.selectedTarget ? 'border-[#e11d74] bg-pink-50/30' : 'border-pink-200 bg-white'} font-extrabold text-xs min-w-[250px] focus:outline-none">
+                  <option value="" ${!q.selectedTarget ? 'selected' : ''}>-- 연결할 학생 선택 --</option>
+                  ${otherOptionHtml}
+                  ${candidates.length ? `
+                    <optgroup label="⭐ 추천 · 후보 학생">
+                      ${candidates.map(s => {
+                        const prevFn = submittedFileLabel(s);
+                        return `<option value="${s.id}" ${q.selectedTarget === s.id ? 'selected' : ''}>⭐ ${escapeHtml(s.studentNo)} ${escapeHtml(s.name)}${prevFn ? ` (기제출: ${escapeHtml(prevFn)})` : ' (미제출)'}</option>`;
+                      }).join('')}
+                    </optgroup>` : ''}
+                  ${unsubmittedStudents.length ? `
+                    <optgroup label="🟢 ${escapeHtml(cls.name)} 미제출 학생 (${unsubmittedStudents.length}명)">
+                      ${unsubmittedStudents.map(s => `<option value="${s.id}" ${q.selectedTarget === s.id ? 'selected' : ''}>${escapeHtml(s.studentNo)} ${escapeHtml(s.name)}</option>`).join('')}
+                    </optgroup>` : ''}
+                  ${submittedStudents.length ? `
+                    <optgroup label="⚪ ${escapeHtml(cls.name)} 제출 완료 학생 (덮어쓰기)">
+                      ${submittedStudents.map(s => `<option value="${s.id}" ${q.selectedTarget === s.id ? 'selected' : ''}>${escapeHtml(s.studentNo)} ${escapeHtml(s.name)} (기제출: ${escapeHtml(submittedFileLabel(s))})</option>`).join('')}
+                    </optgroup>` : ''}
+                  <optgroup label="➕ 기타 처리">
+                    <option value="new_student" ${q.selectedTarget === 'new_student' ? 'selected' : ''}>+ ${escapeHtml(cls.name)}에 새 학생으로 추가 후 반영</option>
+                    <option value="skip" ${q.selectedTarget === 'skip' ? 'selected' : ''}>⏭️ 이 파일 건너뛰기 (제외)</option>
+                  </optgroup>
+                </select>
+
+                <div class="flex items-center gap-1">
+                  <button type="button" onclick="applySingleUnmatchedItem('${q.uid}', false)"
+                    class="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold shadow-sm">
+                    반영
+                  </button>
+                  <button type="button" onclick="dismissSingleUnmatchedItem('${q.uid}')"
+                    class="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-700 hover:text-rose-700 font-extrabold">
+                    제외
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            ${q.selectedTarget === 'new_student' ? `
+              <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-pink-100 bg-pink-50/40 rounded-xl p-2.5">
+                <span class="font-extrabold text-[#e11d74]">➕ 새 학생 정식 등록 정보:</span>
+                <input type="text" placeholder="학번 (예: 10129)" value="${escapeHtml(q.newStudentNo || '')}"
+                  oninput="updateUnmatchedNewStudentField('${q.uid}', 'newStudentNo', this.value)"
+                  class="w-32 px-2.5 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold" />
+                <input type="text" placeholder="이름 입력" value="${escapeHtml(q.newStudentName || '')}"
+                  oninput="updateUnmatchedNewStudentField('${q.uid}', 'newStudentName', this.value)"
+                  class="w-36 px-2.5 py-1.5 rounded-lg border border-pink-200 bg-white font-extrabold" />
+                <span class="text-[11px] text-rose-900/70 font-semibold">반영을 누르면 ${escapeHtml(cls.name)} 명단에 추가되고 점수가 기록됩니다.</span>
+              </div>` : ''}
+
+            ${isDup ? `<div class="text-[11px] font-extrabold text-rose-700">⚠️ 같은 학생에게 다른 대기 파일도 중복 선택되어 있습니다. 확인해 주세요!</div>` : ''}
+          </div>`;
+      }).join('');
     }
 
     // =====================================================================
@@ -1907,6 +2627,7 @@
 
       box.innerHTML = `
         <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-sm space-y-4">
+          ${renderUnmatchedQueueBannerHtml()}
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">① 프로젝트 1 : 엔트리 프로그래밍 미션 자동 채점 (30점 만점 · 기본 6점)</h2>
@@ -2044,6 +2765,7 @@
 
       box.innerHTML = `
         <div class="bg-white rounded-3xl border border-pink-200 p-5 shadow-sm space-y-4">
+          ${renderUnmatchedQueueBannerHtml()}
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">② 프로젝트 1 : 수업 시간 엔트리 과제 제출 완성도 (20점 만점)</h2>
@@ -2991,10 +3713,17 @@
         } else if (lower.endsWith('.ent') || lower.endsWith('.zip')) {
           const ents = await extractEntEntriesFromFiles([f]);
           ents.forEach(e => {
-            const clean = e.name.replace(/\.ent$/i, '');
-            const no = (clean.match(/\d{4,5}/) || [''])[0];
-            const nm = (clean.match(/[가-힣]{2,4}/) || [''])[0];
-            if (no || nm) entries.push({ studentNo: no, name: nm });
+            const clean = stripDateAndNoiseForMatching(e.name);
+            // 연속 숫자 전체를 추출하고 유효 5자리 중학교 학번만 인정 (6~8자리 날짜 20261211, 261211 절단 오인 원천 차단)
+            const numTokens = clean.match(/\d+/g) || [];
+            const validNo = numTokens.find(tok => tok.length === 5 && isValidMiddleSchoolFiveDigitNo(tok)) || '';
+            const nameZone = extractCleanNameZone(clean);
+            const korWords = nameZone.match(/[가-힣]{2,4}/g) || [];
+            const nm = korWords[0] || '';
+            // 유효한 5자리 학번이 있을 때만 자동 명단 추출에 포함 (순수 닉네임·날짜 파일로 유령 학급/학생 생성 방지)
+            if (validNo) {
+              entries.push({ studentNo: validNo, name: nm });
+            }
           });
         }
       }
@@ -3252,12 +3981,12 @@
         }
       });
 
-      ['classTabList', 'stepTabBar', 'activeTabContainer', 'classRosterEditTbody', 'classManageList', 'settingsModalBody', 'reportModalBody', 'taskCatalogList', 'taskCriteriaEditorPane'].forEach(id => {
+      ['classTabList', 'stepTabBar', 'activeTabContainer', 'classRosterEditTbody', 'classManageList', 'settingsModalBody', 'reportModalBody', 'taskCatalogList', 'taskCriteriaEditorPane', 'unmatchedFilesModalToolbar', 'unmatchedFilesModalBody'].forEach(id => {
         const el = clone.querySelector('#' + id);
         if (el) el.innerHTML = '';
       });
 
-      ['lockScreenOverlay', 'rosterAutoModal', 'classRosterEditModal', 'classManageModal', 'settingsModal', 'reportModal', 'taskCriteriaModal', 'toastBox', 'manualSyncNowBtn', 'lockNowBtn', 'unlockErrorBox', 'setupFeedbackBox'].forEach(id => {
+      ['lockScreenOverlay', 'rosterAutoModal', 'classRosterEditModal', 'classManageModal', 'settingsModal', 'reportModal', 'taskCriteriaModal', 'unmatchedFilesModal', 'toastBox', 'manualSyncNowBtn', 'lockNowBtn', 'unlockErrorBox', 'setupFeedbackBox'].forEach(id => {
         const el = clone.querySelector('#' + id);
         if (el && !el.classList.contains('hidden')) el.classList.add('hidden');
       });

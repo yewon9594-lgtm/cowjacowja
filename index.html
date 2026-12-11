@@ -24,6 +24,11 @@
       background-color: #fce7f3 !important;
       transform: scale(1.005);
     }
+    .row-drop-active {
+      background-color: #fce7f3 !important;
+      outline: 2px dashed #e11d74;
+      outline-offset: -2px;
+    }
     input[type="number"]::-webkit-inner-spin-button,
     input[type="number"]::-webkit-outer-spin-button {
       opacity: 1;
@@ -445,7 +450,6 @@
     let pendingGithubPush = false;
     let toastTimer = null;
 
-    // 공통 유틸리티
     function escapeHtml(s) {
       return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
     }
@@ -464,7 +468,6 @@
     function openModal(id) { document.getElementById(id)?.classList.remove('hidden'); }
     function closeModal(id) { document.getElementById(id)?.classList.add('hidden'); }
 
-    // iframe 제약 환경에서도 안정적으로 작동하는 클립보드 복사
     function copyToClipboard(text) {
       if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
@@ -696,6 +699,12 @@
       }
       return null;
     }
+    function findClassOfStudent(studentId) {
+      for (const c of appState.classes) {
+        if (c.students.some(x => x.id === studentId)) return c;
+      }
+      return getCurrentClass();
+    }
     function getFilteredStudents(cls) {
       const q = normKey(searchQuery);
       if (!q) return cls.students;
@@ -833,7 +842,6 @@
       return true;
     }
 
-    // 초기 앱 부팅 (미리보기 환경에서는 즉시 메인 화면 표시, *.github.io에서는 2.5초 타임아웃으로 auth-vault.json 확인)
     async function initializeApplication() {
       try {
         const cached = localStorage.getItem(LOCAL_CACHE_KEY);
@@ -845,18 +853,15 @@
       const repoInput = document.getElementById('setupRepoPathInput');
       if (repoInput && detectedRepo) repoInput.value = detectedRepo;
 
-      // 먼저 메인 화면을 즉시 렌더링하여 어떤 환경에서도 빈 화면이나 멈춤이 없도록 보장
       updateSyncBadge();
       renderAll();
 
       const isGithubPages = (location.hostname || '').endsWith('.github.io');
       if (!isGithubPages) {
-        // 미리보기 / 로컬 환경은 잠금 오버레이를 띄우지 않고 바로 사용 가능
         document.getElementById('lockScreenOverlay')?.classList.add('hidden');
         return;
       }
 
-      // *.github.io 배포 도메인일 때만 잠금 오버레이 표시 및 auth-vault.json 조회 (2.5초 AbortController)
       const overlay = document.getElementById('lockScreenOverlay');
       overlay.classList.remove('hidden');
       document.getElementById('lockSubtitle').textContent = '저장소 암호화 금고 상태를 확인하고 있습니다...';
@@ -1132,7 +1137,7 @@
       if (st.missionManualScore !== null && st.missionManualScore !== undefined) return Number(st.missionManualScore);
       const mode = appState.settings.p1ScoringMode || 'paper_plus_5';
       const m = st.missions || {};
-      let score = 6; // 기본 점수 6점
+      let score = 6;
       const pt4 = v => (v === 'complete' ? 4 : v === 'partial' ? 2 : 0);
       const pt6 = v => (v === 'complete' ? 6 : v === 'partial' ? 4 : v === 'basic' ? 2 : 0);
 
@@ -1249,7 +1254,6 @@
     }
 
     async function extractProjectJsonFromEntBytes(bytes, fileName = '') {
-      // 1) GZIP 매직 바이트(0x1f 0x8b) -> pako.ungzip 또는 DecompressionStream -> 512바이트 USTAR TAR 파싱
       let tarBytes = null;
       if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
         if (window.pako) {
@@ -1280,7 +1284,6 @@
           pos += Math.ceil(size / 512) * 512;
         }
       }
-      // 2) ZIP 형식 변형 .ent 폴백
       if (window.JSZip) {
         const zip = await window.JSZip.loadAsync(bytes);
         for (const [p, entry] of Object.entries(zip.files)) {
@@ -1308,7 +1311,6 @@
       }
     }
 
-    // A·B·C형 자동 판별 및 미션 1~5 정밀 블록 채점기
     function gradeProject1EntryJson(project, fileName = '') {
       const varIdToName = {};
       const listIdToName = {};
@@ -1324,7 +1326,6 @@
       const objNames = (project.objects || []).map(o => normKey(o.name)).join(' ');
       const fnLower = fileName.toUpperCase();
 
-      // 유형 판별 (변수/리스트/오브젝트 우선, 파일명 보조)
       let examType = 'A';
       if (allVarNames.has('도서산간') || allVarNames.has('kg당요금') || allListNames.has('접수내역') || objNames.includes('큰상자')) examType = 'C';
       else if (allVarNames.has('평일') || allVarNames.has('입장료') || allListNames.has('입장내역') || objNames.includes('알프스목동')) examType = 'B';
@@ -1370,7 +1371,6 @@
         return hit;
       };
 
-      // [미션 1] 총액 = 단가 * 수량 (MULTI)
       let m1 = 'none', m1Reason = '기본 작품의 더하기(+) 오류가 그대로 남아 있습니다.';
       const totalSetBlocks = allBlocks.filter(b => b.type === 'set_variable' && resolveVar(b.params?.[0]) === '총액');
       for (const sb of totalSetBlocks) {
@@ -1395,7 +1395,6 @@
         }
       }
 
-      // [미션 2] 질문+조건변수 저장, AND 논리연산, if_else로 최종금액 계산 및 말하기
       const hasCondSet = allBlocks.some(b => b.type === 'set_variable' && resolveVar(b.params?.[0]) === SPEC.condVar);
       const hasAnd = allBlocks.some(b => b.type === 'boolean_and_or' && String(b.params?.[1] || '').toUpperCase() === 'AND');
       let hasThresholdCmp = false, hasYesCmp = false, used40Typo = false;
@@ -1435,7 +1434,6 @@
         m2Reason = `미션② 핵심 요소 중 일부만 구현됨 (변수저장:${hasCondSet ? 'O' : 'X'}, 그리고+비교:${hasAnd && hasThresholdCmp && hasYesCmp ? 'O' : 'X'}, 할인/추가계산:${hasDeltaCalc ? 'O' : 'X'}, 말하기:${speaksFinal ? 'O' : 'X'})`;
       }
 
-      // [미션 3] 반복 구조 + '종료' 비교 멈추기 + 반복 내 조건 판단(또는 함수 호출) 중첩
       const loopBlocks = mainBlocks.filter(b => ['repeat_inf', 'repeat_while_true', 'repeat_basic'].includes(b.type));
       const hasExitCmp = allBlocks.some(b => b.type === 'boolean_basic_operator' && nodeContainsText(b, '종료'));
       const hasStop = allBlocks.some(b => b.type.startsWith('stop_') || b.type === 'repeat_while_true');
@@ -1452,7 +1450,6 @@
         m3 = 'partial'; m3Reason = `반복 또는 종료 조건 일부만 구현됨 (반복:${loopBlocks.length > 0 ? 'O' : 'X'}, '종료'판단:${hasExitCmp ? 'O' : 'X'}, 중첩실행:${nestedDecision ? 'O' : 'X'})`;
       }
 
-      // [미션 4] 리스트 항목 추가 + 합계 변수 누적 + 종료 시 리스트 항목 수와 합계 말하기
       const hasListAdd = allBlocks.some(b => b.type === 'add_value_to_list' && (resolveList(b.params?.[1]) === SPEC.listName || nodeRefsVar(b, '최종금액')));
       const hasSumAcc = allBlocks.some(b =>
         (b.type === 'change_variable' && resolveVar(b.params?.[0]) === '합계') ||
@@ -1472,7 +1469,6 @@
         m4 = 'partial'; m4Reason = `미션④ 요소 일부 구현 (리스트추가:${hasListAdd ? 'O' : 'X'}, 합계누적:${hasSumAcc ? 'O' : 'X'}, 건수·합계말하기:${speaksSummary ? 'O' : 'X'})`;
       }
 
-      // [미션 5] 함수 내부 조건문 구현 + 메인 스크립트에서 함수 호출
       let funcHasLogic = false;
       walkBlockNode(funcBlocks, b => {
         if (b.type === 'if_else' || (b.type === 'set_variable' && resolveVar(b.params?.[0]) === '최종금액')) funcHasLogic = true;
@@ -1493,7 +1489,6 @@
       };
     }
 
-    // 학생 매칭 또는 생성
     function matchOrCreateStudentFromFileName(fileName) {
       const cls = getCurrentClass();
       const clean = fileName.replace(/\.ent$/i, '').trim();
@@ -1539,6 +1534,53 @@
       showToast(`엔트리 작품 ${ok}개 자동 분석 및 미션 채점을 완료했습니다!`, '🎉');
     }
 
+    // [신규 추가] 특정 학생 1명의 엔트리 미션 파일(.ent / .zip) 개별 업로드 및 즉시 채점
+    async function handleSingleStudentMissionFile(studentId, fileList, reopenReport = false) {
+      if (!fileList || !fileList.length) return;
+      const st = findStudent(studentId);
+      if (!st) return showToast('대상 학생을 찾을 수 없습니다.', '⚠️');
+
+      try {
+        const entFiles = await extractEntEntriesFromFiles(fileList);
+        if (!entFiles.length) return showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
+
+        const item = entFiles[0];
+        const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
+        const res = gradeProject1EntryJson(proj, item.name);
+
+        st.examType = res.examType;
+        st.uploadedFileName = item.name;
+        st.missions = res.missions;
+        st.analysisReport = res;
+        st.missionManualScore = null;
+
+        saveState();
+        renderAll();
+        if (reopenReport) openStudentReportModal(st.id);
+
+        const mScore = calcP1MissionScore(st);
+        showToast(`[${st.studentNo} ${st.name}] 개별 채점 완료! (${res.examType}형 · ${mScore}점 / ${item.name})`, '🎯');
+      } catch (e) {
+        console.warn(e);
+        showToast(`개별 파일 분석 오류: ${e.message}`, '⚠️');
+      }
+    }
+
+    // [신규 추가] 특정 학생 1명의 업로드된 엔트리 미션 파일 및 채점 기록 초기화
+    function resetSingleStudentMissionFile(studentId) {
+      const st = findStudent(studentId);
+      if (!st) return;
+      st.uploadedFileName = '';
+      st.examType = '';
+      st.missions = { m1: 'none', m2: 'none', m3: 'none', m4: 'none', m5: 'none' };
+      st.analysisReport = null;
+      st.missionManualScore = null;
+      saveState();
+      closeModal('reportModal');
+      renderAll();
+      showToast(`[${st.studentNo} ${st.name}] 엔트리 미션 업로드 기록을 초기화했습니다.`, '🗑️');
+    }
+
     function runDemoEntryAutoGrade() {
       const cls = getCurrentClass();
       const demos = [
@@ -1566,10 +1608,9 @@
       });
       saveState();
       renderAll();
-      showToast('A·B·C형 예시 자동 채점 결과가 반영되었습니다. [🔎 분석 상세]를 눌러 확인해 보세요!', '🧪');
+      showToast('A·B·C형 예시 자동 채점 결과가 반영되었습니다. [🔎 분석]을 눌러 확인해 보세요!', '🧪');
     }
 
-    // 수업 시간 엔트리 과제 정밀 채점기
     function countStatementBlocksInThread(th) {
       if (!Array.isArray(th)) return 0;
       let cnt = 0;
@@ -1740,6 +1781,47 @@
       showToast(`[${targetTask.title}] 채점 완료! (완성 ${comp}명 · 미완성 ${incomp}명${miss ? ` · 미제출 ${miss}명` : ''})`, '🎯');
     }
 
+    // [신규 추가] 특정 학생의 특정 수업 과제 엔트리 파일(.ent / .zip) 개별 업로드 및 즉시 채점
+    async function handleSingleStudentTaskFile(studentId, taskId, fileList, reopenModal = false) {
+      if (!fileList || !fileList.length) return;
+      const st = findStudent(studentId);
+      if (!st) return showToast('대상 학생을 찾을 수 없습니다.', '⚠️');
+
+      const cls = findClassOfStudent(studentId);
+      const catalog = appState.settings.taskCatalog || [];
+      const activeTasks = getActiveTasksForClass(cls);
+      const targetTask = catalog.find(t => t.id === taskId)
+        || activeTasks.find(t => t.id === selectedTaskUploadId)
+        || activeTasks[0];
+      if (!targetTask) return showToast('채점할 과제를 찾을 수 없습니다.', '⚠️');
+
+      try {
+        const entFiles = await extractEntEntriesFromFiles(fileList);
+        if (!entFiles.length) return showToast('.ent 또는 .zip 파일을 선택해 주세요.', '⚠️');
+
+        const item = entFiles[0];
+        const proj = await extractProjectJsonFromEntBytes(item.bytes, item.name);
+        const ev = evaluateEntryTaskWithCriteria(proj, targetTask, item.name);
+
+        if (!st.taskById) st.taskById = {};
+        if (!st.taskReports) st.taskReports = {};
+        st.taskById[targetTask.id] = ev.status;
+        st.taskReports[targetTask.id] = ev;
+        syncStudentLegacyTasksArray(st, cls.activeTaskIds);
+        st.taskManualScore = null;
+
+        saveState();
+        renderAll();
+        if (reopenModal) openStudentTaskReportModal(st.id, targetTask.id);
+
+        const statusKor = ev.status === 'complete' ? '완성' : (ev.status === 'incomplete' ? '미완성' : '미제출');
+        showToast(`[${st.studentNo} ${st.name}] ${targetTask.title} 개별 채점 완료: ${statusKor} (${item.name})`, '🎯');
+      } catch (e) {
+        console.warn(e);
+        showToast(`개별 과제 파일 분석 오류: ${e.message}`, '⚠️');
+      }
+    }
+
     // =====================================================================
     // 6. 화면 렌더링 (학급 바 · 5단계 탭 바 · 탭별 상세 화면)
     // =====================================================================
@@ -1828,7 +1910,9 @@
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">① 프로젝트 1 : 엔트리 프로그래밍 미션 자동 채점 (30점 만점 · 기본 6점)</h2>
-              <p class="text-xs text-rose-900/75 font-semibold mt-0.5">학생들의 <code class="bg-pink-100 px-1 rounded">.ent</code> 파일 또는 클래스룸 <code class="bg-pink-100 px-1 rounded">.zip</code> 압축 파일을 끌어다 놓으면 A·B·C형을 자동 판별해 미션 ①~⑤를 채점합니다.</p>
+              <p class="text-xs text-rose-900/75 font-semibold mt-0.5">
+                일괄 업로드(<code class="bg-pink-100 px-1 rounded">.ent</code> / <code class="bg-pink-100 px-1 rounded">.zip</code>)뿐만 아니라 각 학생 칸의 <b>[📂 개별 파일(.ent)]</b> 버튼 또는 <b>학생 행에 직접 파일을 끌어다 놓아</b> 파일명이 다른 작품도 개별 채점할 수 있습니다.
+              </p>
             </div>
             <button type="button" onclick="runDemoEntryAutoGrade()" class="px-3.5 py-2 rounded-xl bg-pink-50 hover:bg-pink-100 text-[#e11d74] border border-pink-200 text-xs font-extrabold">
               🧪 A·B·C형 예시 자동 채점 체험하기
@@ -1850,8 +1934,8 @@
             ondragleave="this.classList.remove('drop-active');"
             ondrop="event.preventDefault(); this.classList.remove('drop-active'); handleEntryMissionFiles(event.dataTransfer.files);"
             class="block border-2 border-dashed border-pink-300 hover:border-[#e11d74] bg-pink-50/50 rounded-2xl p-5 text-center cursor-pointer transition">
-            <div class="text-sm sm:text-base font-extrabold text-[#e11d74]">📂 여기에 학생 엔트리 작품(.ent) 또는 학급 일괄 압축 파일(.zip)을 끌어다 놓거나 클릭하세요</div>
-            <div class="text-xs text-rose-900/75 font-semibold mt-1">A형(매점 계산기) · B형(신현랜드) · C형(신현택배) 자동 판별 및 미션 ①~⑤ 정밀 채점</div>
+            <div class="text-sm sm:text-base font-extrabold text-[#e11d74]">📂 학급 일괄 업로드 : 여기에 학생들의 엔트리 작품(.ent) 또는 압축 파일(.zip)을 끌어다 놓거나 클릭하세요</div>
+            <div class="text-xs text-rose-900/75 font-semibold mt-1">A형(매점 계산기) · B형(신현랜드) · C형(신현택배) 자동 판별 및 미션 ①~⑤ 정밀 채점 (지각·파일명 오류 학생은 아래 학생별 행에서 개별 업로드 가능)</div>
             <input type="file" multiple accept=".ent,.zip" class="hidden" onchange="handleEntryMissionFiles(this.files); this.value='';" />
           </label>
 
@@ -1863,10 +1947,10 @@
           </div>` : ''}
 
           <div class="overflow-x-auto border border-pink-200 rounded-2xl">
-            <table class="w-full text-left border-collapse min-w-[1060px]">
+            <table class="w-full text-left border-collapse min-w-[1100px]">
               <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
                 <tr>
-                  <th class="py-3 px-3 w-52">학번 · 이름</th>
+                  <th class="py-3 px-3 w-60">학번 · 이름 · 개별 파일 업로드</th>
                   <th class="py-3 px-2 w-24 text-center">유형</th>
                   ${mode === 'paper_plus_5' ? '<th class="py-3 px-2 w-32 text-center">문제지 서술 답안</th>' : ''}
                   <th class="py-3 px-2 text-center">미션 1<br><span class="font-semibold text-[11px]">오류 고치기(곱셈)</span></th>
@@ -1883,13 +1967,32 @@
                   const p1Tot = calcProject1Total(st, cls);
                   const pMap = { complete: ['작성 완료 (+4점)', 'bg-emerald-600 text-white'], partial: ['부분 작성 (+2점)', 'bg-amber-400 text-amber-950'], none: ['미작성 (0점)', 'bg-slate-100 text-slate-500'] };
                   const [pLbl, pCls] = pMap[st.paperAnswer] || pMap.complete;
-                  return `<tr class="hover:bg-pink-50/30">
+                  return `<tr class="hover:bg-pink-50/30 transition"
+                    ondragover="event.preventDefault(); this.classList.add('row-drop-active');"
+                    ondragleave="this.classList.remove('row-drop-active');"
+                    ondrop="event.preventDefault(); this.classList.remove('row-drop-active'); handleSingleStudentMissionFile('${st.id}', event.dataTransfer.files);">
                     <td class="py-2.5 px-3">
                       <div class="flex items-center gap-1.5">
                         <input type="text" value="${escapeHtml(st.studentNo)}" oninput="updateStudentBasicField('${st.id}','studentNo',this.value)" class="w-16 px-2 py-1.5 rounded-lg border border-pink-200 font-extrabold text-xs bg-pink-50/30 focus:bg-white" />
                         <input type="text" value="${escapeHtml(st.name)}" oninput="updateStudentBasicField('${st.id}','name',this.value)" class="w-24 px-2 py-1.5 rounded-lg border border-pink-200 font-extrabold text-xs bg-pink-50/30 focus:bg-white" />
                       </div>
-                      ${st.uploadedFileName ? `<div class="mt-1 flex items-center gap-1"><span class="text-[11px] text-emerald-700 font-bold truncate max-w-[125px]">${escapeHtml(st.uploadedFileName)}</span><button type="button" onclick="openStudentReportModal('${st.id}')" class="px-1.5 py-0.5 rounded bg-pink-100 text-[#e11d74] font-extrabold text-[11px] shrink-0">🔎 분석 상세</button></div>` : ''}
+                      <div class="mt-1.5 flex flex-wrap items-center gap-1">
+                        ${st.uploadedFileName ? `
+                          <span title="${escapeHtml(st.uploadedFileName)}" class="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800 font-bold truncate max-w-[108px]">${escapeHtml(st.uploadedFileName)}</span>
+                          <button type="button" onclick="openStudentReportModal('${st.id}')" class="px-1.5 py-0.5 rounded bg-pink-100 hover:bg-pink-200 text-[#e11d74] font-extrabold text-[11px] shrink-0">🔎 분석</button>
+                          <label title="다른 엔트리 파일로 개별 재채점" class="px-1.5 py-0.5 rounded bg-white hover:bg-pink-50 border border-pink-200 text-rose-900 font-extrabold text-[11px] cursor-pointer shrink-0">
+                            🔄 재업로드
+                            <input type="file" accept=".ent,.zip" class="hidden" onchange="handleSingleStudentMissionFile('${st.id}', this.files); this.value='';" />
+                          </label>
+                          <button type="button" onclick="resetSingleStudentMissionFile('${st.id}')" title="이 학생의 업로드 파일 및 미션 채점 초기화" class="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[11px] shrink-0">✕</button>
+                        ` : `
+                          <label title="파일명에 학번/이름이 없어도 이 학생으로 자동 채점됩니다" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-pink-50 hover:bg-pink-100 border border-pink-200 text-[#e11d74] font-extrabold text-[11px] cursor-pointer transition">
+                            📂 개별 파일(.ent)
+                            <input type="file" accept=".ent,.zip" class="hidden" onchange="handleSingleStudentMissionFile('${st.id}', this.files); this.value='';" />
+                          </label>
+                          <span class="text-[10px] text-rose-900/55 font-semibold">드래그 가능</span>
+                        `}
+                      </div>
                     </td>
                     <td class="py-2.5 px-2 text-center">
                       <select onchange="setStudentExamType('${st.id}',this.value)" class="px-2 py-1.5 rounded-xl border border-pink-200 font-extrabold text-xs bg-white">
@@ -1945,7 +2048,7 @@
             <div>
               <h2 class="text-base sm:text-lg font-extrabold text-[#291522]">② 프로젝트 1 : 수업 시간 엔트리 과제 제출 완성도 (20점 만점)</h2>
               <p class="text-xs text-rose-900/75 font-semibold mt-0.5">
-                전체 과제를 지정해 두고 <b>이 반에서 안 한 과제는 클릭해 제외</b>할 수 있습니다. 실시 과제(${activeTasks.length}개) 달성률로 <b>20 · 16 · 12 · 8 · 4점</b> 자동 환산 (${cuts.c20}%↑:20점 / ${cuts.c16}%↑:16점 / ${cuts.c12}%↑:12점 / ${cuts.c8}%↑:8점)
+                전체 과제를 지정해 두고 <b>이 반에서 안 한 과제는 클릭해 제외</b>할 수 있습니다. 학급 일괄 업로드 외에 각 학생 과제 옆의 <b>[📂] 버튼 클릭 또는 과제 알약/학생 행에 직접 파일을 드래그</b>해 개별 채점도 가능합니다. (${cuts.c20}%↑:20점 / ${cuts.c16}%↑:16점 / ${cuts.c12}%↑:12점 / ${cuts.c8}%↑:8점)
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
@@ -1981,7 +2084,7 @@
             ondrop="event.preventDefault(); this.classList.remove('drop-active'); handleTaskCompletionFiles(event.dataTransfer.files);">
             <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-extrabold text-rose-950">📂 채점할 과제 선택:</span>
+                <span class="font-extrabold text-rose-950">📂 일괄 채점할 과제 선택:</span>
                 <select onchange="selectedTaskUploadId=this.value; renderActiveTab();" class="px-3 py-2 rounded-xl border-2 border-pink-300 bg-white font-extrabold text-xs sm:text-sm">
                   ${activeTasks.map(t => `<option value="${t.id}" ${t.id === selectedTaskUploadId ? 'selected' : ''}>${escapeHtml(t.title)}</option>`).join('')}
                 </select>
@@ -1991,7 +2094,7 @@
                 ` : ''}
               </div>
               <label class="px-4 py-2 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold cursor-pointer shadow-sm shrink-0">
-                📂 엔트리 파일(.ent / .zip) 올려서 자동 채점
+                📂 학급 엔트리 파일(.ent / .zip) 일괄 업로드 채점
                 <input type="file" multiple accept=".ent,.zip" class="hidden" onchange="handleTaskCompletionFiles(this.files); this.value='';" />
               </label>
             </div>
@@ -2000,16 +2103,16 @@
                 <input type="checkbox" ${appState.settings.markUnsubmittedMissing ? 'checked' : ''} onchange="appState.settings.markUnsubmittedMissing=this.checked; saveState();" class="w-4 h-4 accent-[#e11d74]" />
                 <span>학급 일괄 업로드 시 파일이 안 올라온 학생은 자동으로 <b>'미제출'</b> 처리하기</span>
               </label>
-              <span class="text-[11px] text-rose-900/70 font-semibold">이 영역에 파일을 바로 끌어다 놓아도 채점됩니다</span>
+              <span class="text-[11px] text-rose-900/70 font-semibold">개별 학생 재제출은 아래 표의 각 과제 옆 <b>📂 버튼</b>을 누르거나 과제 버튼 위에 파일을 바로 드롭하세요</span>
             </div>
           </div>
 
           <div class="overflow-x-auto border border-pink-200 rounded-2xl">
-            <table class="w-full text-left border-collapse min-w-[960px]">
+            <table class="w-full text-left border-collapse min-w-[980px]">
               <thead class="bg-pink-50 text-xs font-extrabold text-rose-950 border-b border-pink-200">
                 <tr>
                   <th class="py-3 px-3 w-48">학번 · 이름</th>
-                  <th class="py-3 px-3">실시 과제별 상태 (클릭: 완성 → 미완성 → 미제출 / 🔎: 판정 근거)</th>
+                  <th class="py-3 px-3">실시 과제별 상태 (클릭: 상태변경 / 📂·드래그: 개별 파일 채점 / 🔎: 판정 근거)</th>
                   <th class="py-3 px-3 w-52 text-center">점수 보정 (쪽지시험 등)</th>
                   <th class="py-3 px-3 w-40 text-center">환산 점수 (20점)</th>
                 </tr>
@@ -2017,17 +2120,30 @@
               <tbody class="divide-y divide-pink-100 text-xs">
                 ${students.map(st => {
                   const stats = calcP1TaskStats(st, cls);
-                  return `<tr class="hover:bg-pink-50/30">
-                    <td class="py-2.5 px-3 font-extrabold">${escapeHtml(st.studentNo)} ${escapeHtml(st.name)}</td>
+                  return `<tr class="hover:bg-pink-50/30 transition"
+                    ondragover="event.preventDefault(); this.classList.add('row-drop-active');"
+                    ondragleave="this.classList.remove('row-drop-active');"
+                    ondrop="event.preventDefault(); this.classList.remove('row-drop-active'); handleSingleStudentTaskFile('${st.id}', '${selectedTaskUploadId}', event.dataTransfer.files);">
+                    <td class="py-2.5 px-3">
+                      <div class="font-extrabold">${escapeHtml(st.studentNo)} ${escapeHtml(st.name)}</div>
+                      ${selectedTaskObj ? `<div class="text-[10px] text-rose-900/55 font-semibold mt-0.5">행 드롭 시 [${escapeHtml(selectedTaskObj.title)}] 채점</div>` : ''}
+                    </td>
                     <td class="py-2.5 px-3">
                       <div class="flex flex-wrap items-center gap-1.5">
                         ${activeTasks.map(t => {
                           const v = st.taskById?.[t.id] || 'complete';
                           const rep = st.taskReports?.[t.id];
                           const map = { complete: ['완성', 'bg-emerald-600 text-white'], incomplete: ['미완성', 'bg-amber-400 text-amber-950'], missing: ['미제출', 'bg-slate-200 text-slate-600'] };
-                          return `<div class="inline-flex items-center rounded-xl overflow-hidden">
+                          return `<div class="inline-flex items-center rounded-xl overflow-hidden border border-pink-200/80 shadow-sm transition"
+                            ondragover="event.preventDefault(); event.stopPropagation(); this.classList.add('ring-2','ring-[#e11d74]');"
+                            ondragleave="this.classList.remove('ring-2','ring-[#e11d74]');"
+                            ondrop="event.preventDefault(); event.stopPropagation(); this.classList.remove('ring-2','ring-[#e11d74]'); this.closest('tr')?.classList.remove('row-drop-active'); handleSingleStudentTaskFile('${st.id}','${t.id}',event.dataTransfer.files);">
                             <button type="button" onclick="cycleStudentTask('${st.id}','${t.id}')" class="px-2.5 py-1.5 font-extrabold transition ${map[v][1]}">${escapeHtml(t.title)}: ${map[v][0]}</button>
-                            ${rep && (rep.fileName || rep.summary) ? `<button type="button" onclick="openStudentTaskReportModal('${st.id}','${t.id}')" class="px-1.5 py-1.5 bg-pink-100 hover:bg-pink-200 text-[#e11d74] font-black text-[11px] border-l border-white/40">🔎</button>` : ''}
+                            <label title="${escapeHtml(st.name)} - [${escapeHtml(t.title)}] 개별 엔트리 파일(.ent/.zip) 업로드" class="px-1.5 py-1.5 bg-white hover:bg-pink-50 text-rose-900 font-bold text-[11px] border-l border-pink-200 cursor-pointer">
+                              📂
+                              <input type="file" accept=".ent,.zip" class="hidden" onchange="handleSingleStudentTaskFile('${st.id}','${t.id}',this.files); this.value='';" />
+                            </label>
+                            ${rep && (rep.fileName || rep.summary) ? `<button type="button" title="판정 근거 및 재업로드" onclick="openStudentTaskReportModal('${st.id}','${t.id}')" class="px-1.5 py-1.5 bg-pink-100 hover:bg-pink-200 text-[#e11d74] font-black text-[11px] border-l border-pink-200">🔎</button>` : ''}
                           </div>`;
                         }).join('')}
                         <button type="button" onclick="setAllTasksForOneStudent('${st.id}','complete')" class="px-2 py-1 rounded-lg bg-pink-50 text-[#e11d74] font-bold">모두 완성</button>
@@ -2334,12 +2450,26 @@
       const names = { m1: '미션 ① 디버깅·변수(곱셈)', m2: '미션 ② 조건·논리연산', m3: '미션 ③ 종료 반복 중첩', m4: '미션 ④ 리스트·합계', m5: '미션 ⑤ 함수 정의·호출' };
       const badge = v => v === 'complete'
         ? '<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-extrabold text-xs">완료</span>'
-        : (v === 'partial' ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold text-xs">부분</span>' : '<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-extrabold text-xs">미해결</span>');
-      document.getElementById('reportModalBody').innerHTML = rep ? `
-        <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 text-xs space-y-1">
-          <div class="font-extrabold text-[#e11d74]">자동 판별 유형: ${escapeHtml(rep.typeLabel || st.examType + '형')}</div>
-          <div class="text-rose-900/80 font-semibold">제출 파일명: ${escapeHtml(st.uploadedFileName || '-')}</div>
-        </div>
+        : (v === 'partial' ? '<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-extrabold text-xs">부분</span>'
+        : (v === 'basic' ? '<span class="px-2 py-0.5 rounded-full bg-orange-100 text-orange-900 font-extrabold text-xs">기초</span>'
+        : '<span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 font-extrabold text-xs">미해결</span>'));
+
+      const uploadActionsHtml = `
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 text-xs">
+          <div class="space-y-0.5">
+            <div class="font-extrabold text-[#e11d74]">자동 판별 유형: ${escapeHtml(rep?.typeLabel || (st.examType ? st.examType + '형' : '미지정'))}</div>
+            <div class="text-rose-900/80 font-semibold">제출 파일명: ${escapeHtml(st.uploadedFileName || '업로드된 파일 없음')}</div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <label class="px-3 py-1.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold cursor-pointer shadow-sm">
+              🔄 다른 파일로 재채점(.ent)
+              <input type="file" accept=".ent,.zip" class="hidden" onchange="handleSingleStudentMissionFile('${st.id}', this.files, true); this.value='';" />
+            </label>
+            ${st.uploadedFileName ? `<button type="button" onclick="resetSingleStudentMissionFile('${st.id}')" class="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold">🗑️ 초기화</button>` : ''}
+          </div>
+        </div>`;
+
+      document.getElementById('reportModalBody').innerHTML = uploadActionsHtml + (rep ? `
         <div class="space-y-2">
           ${['m1', 'm2', 'm3', 'm4', 'm5'].map(k => `
             <div class="p-3 rounded-2xl border border-pink-100 bg-white flex items-start justify-between gap-2 text-xs">
@@ -2349,11 +2479,10 @@
               </div>
               <div class="shrink-0">${badge(st.missions[k])}</div>
             </div>`).join('')}
-        </div>` : '<p class="text-xs text-rose-900">업로드된 분석 리포트가 없습니다.</p>';
+        </div>` : '<p class="text-xs text-rose-900 px-1">업로드된 분석 리포트가 없습니다. 위 버튼으로 개별 엔트리 파일을 바로 업로드해 채점할 수 있습니다.</p>');
       openModal('reportModal');
     }
 
-    // 수업 과제 관리 & 기준 편집
     function toggleClassActiveTask(taskId) {
       const cls = getCurrentClass();
       const catalog = appState.settings.taskCatalog || [];
@@ -2644,8 +2773,14 @@
       const rep = st.taskReports?.[taskId] || {};
       document.getElementById('reportModalTitle').textContent = `🔎 ${st.studentNo} ${st.name} — [${t.title}] 판정 근거`;
       document.getElementById('reportModalBody').innerHTML = `
-        <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 space-y-1.5 text-xs">
-          ${rep.fileName ? `<div class="font-bold text-rose-900/80">제출 파일: ${escapeHtml(rep.fileName)}</div>` : ''}
+        <div class="bg-pink-50/70 border border-pink-200 rounded-2xl p-3.5 space-y-2 text-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="font-bold text-rose-900/80">제출 파일: ${escapeHtml(rep.fileName || '개별 파일 미업로드')}</div>
+            <label class="px-3 py-1.5 rounded-xl bg-[#e11d74] hover:bg-pink-700 text-white font-extrabold cursor-pointer shadow-sm">
+              📂 이 학생의 [${escapeHtml(t.title)}] 파일 다시 업로드(.ent)
+              <input type="file" accept=".ent,.zip" class="hidden" onchange="handleSingleStudentTaskFile('${st.id}','${t.id}',this.files,true); this.value='';" />
+            </label>
+          </div>
           <div class="font-extrabold text-[#291522]">판정 사유: ${escapeHtml(rep.summary || '수동 선택된 상태입니다.')}</div>
           ${rep.connectedStmtBlocks !== undefined ? `<div class="text-rose-900/80 font-semibold">시작 연결 조립 블록: <b>${rep.connectedStmtBlocks}개</b> · 오브젝트: <b>${rep.objectCount ?? '-'}개</b> · 장면: <b>${rep.sceneCount ?? '-'}개</b></div>` : ''}
         </div>
@@ -2660,7 +2795,6 @@
       openModal('reportModal');
     }
 
-    // 토론 & 단원평가 조작
     function setDebateScoringMode(modeKey) {
       const spec = DEBATE_MODES[modeKey]; if (!spec) return;
       appState.settings.debateScoringMode = modeKey;
@@ -2709,7 +2843,6 @@
       }
     }
 
-    // 배점 설정 모달
     function renderSettingsModal() {
       const s = appState.settings;
       document.getElementById('settingsModalBody').innerHTML = `
@@ -2739,7 +2872,6 @@
         </div>`;
     }
 
-    // 학생 명단 학번 파싱 및 반 자동 분류기
     function parseClassFromStudentNo(noStr) {
       const s = String(noStr || '').trim();
       if (/^\d{5}$/.test(s)) return { grade: Number(s[0]), classNum: Number(s.slice(1, 3)) };
@@ -2872,7 +3004,6 @@
       showToast(`파일에서 총 ${cnt}명의 학생을 반별로 자동 등록했습니다!`, '📂');
     }
 
-    // 개별 반 명단 편집 & 학급 관리 (이전 코드에서 잘렸던 부분 완전 복원)
     function openClassRosterEditModal() {
       const cls = getCurrentClass();
       document.getElementById('classRosterEditTitle').textContent = `✏️ [${cls.name}] 명단 개별 수정 (${cls.students.length}명)`;
@@ -3005,7 +3136,6 @@
         showToast('복사할 학생 명단이 없습니다.', '⚠️');
         return;
       }
-      // 검색어가 입력되어 있어도 나이스 성적표 순서 누락 방지를 위해 현재 반 전체 학생 순서대로 줄바꿈 복사
       const lines = cls.students.map(st => {
         return which === 'p1' ? String(calcProject1Total(st, cls)) : String(calcProject2Total(st));
       });
@@ -3108,15 +3238,12 @@
       }
     }
 
-    // Tailwind 런타임 스타일, 외부 주입 스크립트, 민감 입력값, 동적 렌더링된 DOM을 모두 정리하여 깨끗한 배포용 index.html 추출
     function buildCleanDeployHtmlString() {
       const clone = document.documentElement.cloneNode(true);
 
-      // 1) head 내부에서 data-keep="1"이 없는 런타임 주입 <style>, <script> 제거
       clone.querySelectorAll('head style:not([data-keep="1"]), head script:not([data-keep="1"])').forEach(el => el.remove());
       clone.querySelectorAll('body script:not([data-keep="1"])').forEach(el => el.remove());
 
-      // 2) 비밀번호·토큰·검색어 등 입력 필드 값 완전 초기화
       ['unlockPasswordInput', 'setupRepoPathInput', 'setupTokenInput', 'setupPasswordInput', 'setupPasswordConfirmInput', 'autoRosterTextarea', 'studentSearchInput'].forEach(id => {
         const el = clone.querySelector('#' + id);
         if (el) {
@@ -3125,13 +3252,11 @@
         }
       });
 
-      // 3) 동적 렌더링 컨테이너 비우기 (배포 후 초기 로드 시 깔끔하게 렌더링)
       ['classTabList', 'stepTabBar', 'activeTabContainer', 'classRosterEditTbody', 'classManageList', 'settingsModalBody', 'reportModalBody', 'taskCatalogList', 'taskCriteriaEditorPane'].forEach(id => {
         const el = clone.querySelector('#' + id);
         if (el) el.innerHTML = '';
       });
 
-      // 4) 모달 및 오버레이 초기 상태 복구
       ['lockScreenOverlay', 'rosterAutoModal', 'classRosterEditModal', 'classManageModal', 'settingsModal', 'reportModal', 'taskCriteriaModal', 'toastBox', 'manualSyncNowBtn', 'lockNowBtn', 'unlockErrorBox', 'setupFeedbackBox'].forEach(id => {
         const el = clone.querySelector('#' + id);
         if (el && !el.classList.contains('hidden')) el.classList.add('hidden');
@@ -3166,7 +3291,6 @@
       showToast('배포용 index.html 파일이 저장되었습니다. GitHub 저장소에 바로 업로드하세요!', '📥');
     }
 
-    // 페이지 로드 시 즉시 초기화 실행
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', initializeApplication);
     } else {
